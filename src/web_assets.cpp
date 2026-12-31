@@ -536,7 +536,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
                     <div class="disp-sub" id="dispSub">Loading...</div>
                   </div>
                   <div class="disp-grid" id="dispGrid"></div>
-                  <div class="disp-foot" id="dispHint">Swipe down: Settings · Swipe left/right: Shelf</div>
+                  <div class="disp-foot" id="dispHint">Swipe down: Settings | Swipe left/right: Shelf</div>
                 </div>
               </div>
             </div>
@@ -722,7 +722,7 @@ function renderShelfViews() {
   $('dispGrid').style.gridTemplateColumns = `repeat(${dgrid.cols}, minmax(0, 1fr))`;
   $('dispGrid').style.gridTemplateRows = `repeat(${dgrid.rows}, minmax(0, 1fr))`;
   $('dispGrid').innerHTML = dslots.map((slot, i) => dispTileHtml(slot, dgrid.cells[i])).join('');
-  $('dispHint').textContent = shelves.length <= 1 ? 'Swipe down: Settings' : 'Swipe down: Settings · Swipe left/right: Shelf';
+  $('dispHint').textContent = shelves.length <= 1 ? 'Swipe down: Settings' : 'Swipe down: Settings | Swipe left/right: Shelf';
 }
 
 async function refreshStatus() {

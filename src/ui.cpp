@@ -473,7 +473,7 @@ void renderShelf() {
     lv_label_set_text(s_hint, "Saving location...");
   else
     lv_label_set_text(s_hint, n <= 1 ? "Swipe down: Settings"
-                                     : "Swipe down: Settings  ·  Swipe left/right: Shelf");
+                                     : "Swipe down: Settings  |  Swipe left/right: Shelf");
 
   const int m = (int) sh.slots.size();
   if (m == 0) {
