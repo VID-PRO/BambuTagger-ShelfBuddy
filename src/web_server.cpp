@@ -45,6 +45,24 @@ void handleRoot() {
   s_server.send_P(200, "text/html; charset=utf-8", WEB_INDEX_HTML);
 }
 
+void handleFaviconSvg() {
+  s_server.sendHeader("Cache-Control", "public, max-age=86400");
+  s_server.send_P(200, "image/svg+xml", reinterpret_cast<PGM_P>(WEB_FAVICON_SVG),
+                  WEB_FAVICON_SVG_LEN);
+}
+
+void handleFaviconIco() {
+  s_server.sendHeader("Cache-Control", "public, max-age=86400");
+  s_server.send_P(200, "image/x-icon", reinterpret_cast<PGM_P>(WEB_FAVICON_ICO),
+                  WEB_FAVICON_ICO_LEN);
+}
+
+void handleAppleTouchIcon() {
+  s_server.sendHeader("Cache-Control", "public, max-age=86400");
+  s_server.send_P(200, "image/png", reinterpret_cast<PGM_P>(WEB_APPLE_TOUCH),
+                  WEB_APPLE_TOUCH_LEN);
+}
+
 void handleStatus() {
   const ShelfState snap = shelfApiSnapshot();
   const ShelfStatus st = shelfApiStatus();
@@ -238,6 +256,9 @@ void handleNotFound() {
 
 void webBegin() {
   s_server.on("/", HTTP_GET, handleRoot);
+  s_server.on("/favicon.svg", HTTP_GET, handleFaviconSvg);
+  s_server.on("/favicon.ico", HTTP_GET, handleFaviconIco);
+  s_server.on("/apple-touch-icon.png", HTTP_GET, handleAppleTouchIcon);
   s_server.on("/api/status", HTTP_GET, handleStatus);
   s_server.on("/api/shelves", HTTP_GET, handleShelves);
   s_server.on("/api/settings", HTTP_GET, handleSettingsGet);
