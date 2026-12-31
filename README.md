@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>WT32-SC01 Plus portrait shelf-occupancy display for Bambuddy storage locations</strong><br>
-  One display per shelf with configurable start shelf · swipe left/right for other shelves · spool colour swatches per location · RC522 RFID tag marking &amp; auto-assign to first free slot · WiFi, Bambuddy &amp; display settings on the touchscreen
+  One display per shelf with configurable start shelf · swipe left/right for other shelves · spool colour swatches per location · RC522 RFID tag marking &amp; auto-assign to first free slot · WLED location feedback via Bambuddy · WiFi, Bambuddy &amp; display settings on the touchscreen · GitHub OTA · WiFi setup AP
 </p>
 
 <p align="center">
@@ -14,6 +14,7 @@
   <img alt="Platform" src="https://img.shields.io/badge/Platform-ESP32--S3-2D2D2D?style=flat-square">
   <img alt="Framework" src="https://img.shields.io/badge/Framework-Arduino-00979D?style=flat-square">
   <img alt="Display" src="https://img.shields.io/badge/Display-LVGL%209.5-61DAFB?style=flat-square">
+  <a href="https://github.com/VID-PRO/BambuTagger-ShelfBuddy/releases"><img alt="Release" src="https://img.shields.io/github/v/release/VID-PRO/BambuTagger-ShelfBuddy?style=flat-square"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square"></a>
   <a href="https://ko-fi.com/bambutagger"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white"></a>
 </p>
@@ -57,7 +58,7 @@
   <tr>
     <td align="center" width="50%">
       <a href="docs/screenshots/web-settings.png"><img src="docs/screenshots/web-settings.png" alt="ShelfBuddy web UI settings page for WiFi and Bambuddy connection" width="380"></a><br>
-      <sub><b>Einstellungen</b> – WLAN-Scan und Bambuddy-Verbindung</sub>
+      <sub><b>Einstellungen</b> – WLAN-Scan, Bambuddy-Verbindung, Regal-Auswahl und Highlight-Timeout</sub>
     </td>
     <td align="center" width="50%">
       <a href="docs/screenshots/web-system.png"><img src="docs/screenshots/web-system.png" alt="ShelfBuddy web UI system page with device information and restart" width="380"></a><br>
@@ -82,7 +83,7 @@ Die Web-UI-Screenshots stammen aus der echten Weboberfläche auf dem WT32-SC01 P
 | --- | --- |
 | **WT32-SC01 Plus** | ESP32-S3, 16 MB flash, 2 MB quad PSRAM, 3.5″ 320×480 ST7796S, FT6336U capacitive touch, MAX98357 speaker amplifier (unused), native USB-C |
 | **RC522 RFID reader** | 3.3 V SPI module for 13.56 MHz ISO 14443A tags, connected to the 8-pin I/O connector |
-| **USB-C cable** | First flash and power. Later updates work over WiFi via ArduinoOTA. |
+| **USB-C cable** | First flash and power. Later updates work over WiFi via GitHub OTA (web UI / display) or ArduinoOTA. |
 
 A scale, speaker or label printer is not required.
 
@@ -136,13 +137,33 @@ pio run -t upload
 
 With the PlatformIO CLI venv directly: `~/.platformio/penv/Scripts/pio.exe run -t upload`. Choose the USB-C port if more than one board is connected (`--upload-port COM10`).
 
-### 3. Use the display
+Alternatively flash a published release factory image over USB:
+
+```bash
+python -m esptool --chip esp32s3 write_flash 0x0 BambuTagger-ShelfBuddy.bin
+```
+
+Or use **GitHub OTA** directly from the web UI (System → Firmware-Update) or touchscreen (Settings → Update) after the device is running.
+
+### 3. Fallback setup access point
+
+If no WiFi is configured or the configured network cannot be reached within 15 seconds, the ShelfBuddy opens a WPA2 access point:
+
+| Setting | Value |
+| --- | --- |
+| SSID | `BambuTagger-ShelfBuddy` |
+| Password | `987654321` |
+| Web UI | `http://192.168.4.1/` |
+
+Connect to this AP, open the web UI and configure WiFi, Bambuddy URL/API key, shelf name and highlight timeout. After **Save & Restart** the device connects to the configured WiFi and closes the setup AP. The AP SSID, password and timeout are defined in `include/config.h` (`SHELFBUDDY_AP_*`).
+
+### 4. Use the display
 
 - The ShelfBuddy fetches the locations and spools from Bambuddy after WiFi connects.
 - GitHub OTA: open **Settings → Update** on the touchscreen (or Web UI → **System → Firmware-Update**), tap **Check GitHub**, then **Install vX** when an update is available. The device verifies the SHA-256 checksum and restarts automatically.
 - Swipe down to open **Settings**, tap **Shelf name** and pick the start shelf from the Bambuddy shelf list (or `(first shelf)`), then **Save & Restart**.
 - Swipe left/right to switch between shelves.
-- Hold a spool's RFID tag at the RC522: its location tile is highlighted and the display jumps to that shelf. If the spool has no location, it is automatically assigned to the first free slot of the configured shelf (or the next shelf with free slots if it is full).
+- Hold a spool's RFID tag at the RC522: its location tile is highlighted, the display jumps to that shelf, and WLED lights the location via the WLED config stored on that location in Bambuddy. If the spool has no location, all empty locations of the corresponding shelf are lit via WLED and the spool is automatically assigned to the first free slot of the configured shelf (or the next shelf with free slots if it is full).
 - Swipe down to open **Settings**, tap a field to type, then **Save & Restart**.
 - After the restart the device answers at `bambutagger-shelfbuddy.local` (DHCP hostname `bambutagger-shelfbuddy`).
 - If WiFi is not configured or cannot connect, join the fallback AP **`BambuTagger-ShelfBuddy`** (password **`987654321`**) and open `http://192.168.4.1/` to configure WiFi and Bambuddy.
@@ -177,14 +198,17 @@ The header shows the BambuTagger logo on the left and two small status icons on 
  Bambuddy  ◄── HTTP GET /api/v1/inventory/locations + /api/v1/inventory/spools
     │      ◄── GET /api/v1/inventory/spools/by-tag?tag_uid=…      (RFID scan)
     │      ◄── PATCH /api/v1/inventory/spools/{id} {"location_id":N} (assign)
+    │      ◄── POST /api/v1/inventory/wled-search/highlight       (WLED via location config)
     │
-    ▼  (background task, every 15 s)
+    ▼  (background task, every 15 s + command queue)
  ShelfBuddy (ESP32-S3)
     ├── Settings (NVS: WiFi SSID/password, Bambuddy URL/API key, shelf name, highlight timeout)
+    ├── WiFi station + fallback setup AP (BambuTagger-ShelfBuddy / 987654321)
     ├── Shelf model: roots = shelves, leaf locations = tiles, spools grouped by location_id
-    ├── One display per shelf: only the configured top-level shelf is shown
+    ├── Start shelf configured from Bambuddy shelf list; swipe left/right cycles all shelves
     ├── RC522 RFID on 8-pin I/O connector (SPI2/FSPI)
-    ├── Web UI + JSON API (port 80)
+    ├── Web UI + JSON API (port 80, /api/ota/…)
+    ├── GitHub OTA (manifest + SHA-256, web UI and touchscreen)
     └── LVGL 9.5 UI on LovyanGFX ST7796S (320×480 portrait)
 ```
 
@@ -203,12 +227,13 @@ The header shows the BambuTagger logo on the left and two small status icons on 
 ```text
 platformio.ini          PlatformIO env, LovyanGFX/LVGL/ArduinoJson, PSRAM config
 partitions.csv          16 MB flash layout (two OTA app slots)
-include/config.h        Defaults, hostname (bambutagger-shelfbuddy), refresh interval
+include/config.h        Defaults, hostname, setup AP SSID/password/timeout, version fallback
 include/lv_conf.h       LVGL 9.5 configuration
 include/secrets.example.h  Template for git-ignored secrets.h
-src/main.cpp            WiFi, mDNS, ArduinoOTA, main loop
+src/main.cpp            Startup order, mDNS, ArduinoOTA, main loop
+src/wifi_portal.cpp/.h  WiFi station connection + fallback setup AP
 src/display.cpp/.h      LovyanGFX WT32-SC01 Plus panel + touch + LVGL integration
-src/api.cpp/.h          Bambuddy polling task, tag lookup/location assignment, shelf/location model
+src/api.cpp/.h          Bambuddy polling task, tag lookup/location assignment, WLED highlight, shelf model
 src/rfid.cpp/.h         Minimal RC522 SPI driver (UID read, polling)
 src/settings.cpp/.h     NVS-backed WiFi/Bambuddy/display settings
 src/ota.cpp/.h          GitHub release OTA (manifest, SHA-256, async download/flash)
@@ -238,7 +263,7 @@ Create and publish a GitHub release with a semantic tag (e.g. `v1.0.0`). The wor
 | `firmware.json` | OTA manifest: version, size, SHA-256, chip/board |
 | `SHA256SUMS.txt` | Checksums of all release files |
 
-The workflow can also be started manually via **Actions → Release Firmware → Run workflow**; the files are then available as a workflow artifact. The device's GitHub OTA checks `/releases/latest/download/firmware.json` and `/releases/latest/download/firmware.bin`, verifies the SHA-256 from the manifest and reboots after successful installation. Local development builds report version `1.0.0-dev` (or `<tag>-dev` from the nearest git tag).
+The workflow can also be started manually via **Actions → Release Firmware → Run workflow**; the files are then available as a workflow artifact. The device's GitHub OTA checks `/releases/latest/download/firmware.json` and `/releases/latest/download/firmware.bin`, verifies the SHA-256 from the manifest and reboots after successful installation. Local development builds report version `<tag>-dev` from the nearest git tag (e.g. `1.0.1-dev`).
 
 ---
 
@@ -250,6 +275,7 @@ The workflow can also be started manually via **Actions → Release Firmware →
 - If a scanned spool has no location in Bambuddy, ShelfBuddy automatically assigns it to the first free storage location of the configured shelf (`PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}`), or to the next shelf with free slots when the configured shelf is full, then refreshes the shelf and shows the assigned shelf. If no shelf has a free slot or the request fails, free storage locations are marked with a `+` and can be tapped manually. Scanned tags are looked up by their 4- or 7-byte UID (uppercase hex) via `by-tag`. The start shelf (`shelf_name`, selectable from the Bambuddy shelf list) and highlight timeout (`timeout_s`) are stored in NVS and can be changed in the touchscreen Settings or the web UI.
 - If display colours look inverted, toggle `cfg.invert` in `src/display.cpp`. If the image or touch is rotated/mirrored on your board revision, adjust `LCD_ROTATION` in `include/config.h` or the `offset_rotation` fields in `src/display.cpp`.
 - The hostname defaults to `bambutagger-shelfbuddy` (`SHELFBUDDY_HOSTNAME` in `include/config.h`).
+- Fallback setup AP: SSID `BambuTagger-ShelfBuddy`, password `987654321`, web UI at `http://192.168.4.1/`. It opens immediately when no WiFi SSID is configured, otherwise after 15 seconds without a station connection, and closes as soon as the station connects.
 
 ---
 
