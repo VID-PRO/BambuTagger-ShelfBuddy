@@ -1,0 +1,19 @@
+#pragma once
+
+#include <string>
+
+struct ShelfSettings {
+  std::string wifi_ssid;
+  std::string wifi_password;
+  std::string bambuddy_url;
+  std::string bambuddy_api_key;
+};
+
+// Load settings from NVS (falling back to compile-time defaults from config.h).
+void settingsBegin();
+
+// Thread-safe snapshot of the current settings.
+ShelfSettings settingsGet();
+
+// Persist settings to NVS and update the in-memory copy.
+bool settingsSave(const ShelfSettings &settings);

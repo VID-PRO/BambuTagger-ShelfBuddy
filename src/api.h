@@ -35,6 +35,14 @@ struct ShelfState {
   uint32_t generation = 0;
 };
 
+struct ShelfStatus {
+  bool loaded = false;
+  bool ok = false;
+  bool error = false;
+  uint32_t generation = 0;
+};
+
 void shelfApiBegin();
 ShelfState shelfApiSnapshot();
+ShelfStatus shelfApiStatus();
 uint32_t shelfApiGeneration();

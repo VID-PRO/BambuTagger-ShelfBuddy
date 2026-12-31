@@ -1,5 +1,6 @@
 #include "api.h"
 #include "config.h"
+#include "settings.h"
 
 #include <Arduino.h>
 #include <HTTPClient.h>
@@ -133,15 +134,12 @@ static uint32_t parseHexColor(const std::string &raw) {
   return value;
 }
 
-static std::string baseUrl() {
-  std::string url = BAMBUDDY_URL;
-  while (!url.empty() && url.back() == '/') url.pop_back();
-  return url;
-}
-
 static bool httpGet(const std::string &path, std::string &out, std::string &error) {
+  const ShelfSettings cfg = settingsGet();
+  std::string base = cfg.bambuddy_url;
+  while (!base.empty() && base.back() == '/') base.pop_back();
   HTTPClient http;
-  const String url = String((baseUrl() + path).c_str());
+  const String url = String((base + path).c_str());
   http.setTimeout(8000);
   http.setReuse(false);
   if (!http.begin(url)) {
@@ -149,7 +147,9 @@ static bool httpGet(const std::string &path, std::string &out, std::string &erro
     return false;
   }
   http.addHeader("Accept", "application/json");
-  if (strlen(BAMBUDDY_API_KEY) > 0) http.addHeader("X-API-Key", BAMBUDDY_API_KEY);
+  if (!cfg.bambuddy_api_key.empty()) {
+    http.addHeader("X-API-Key", String(cfg.bambuddy_api_key.c_str()));
+  }
   const int code = http.GET();
   if (code != HTTP_CODE_OK) {
     error = "HTTP " + std::to_string(code) + " " + path;
@@ -366,6 +366,18 @@ ShelfState shelfApiSnapshot() {
   state.generation = s_generation;
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
   return state;
+}
+
+ShelfStatus shelfApiStatus() {
+  ShelfStatus status;
+  if (s_mutex == nullptr) return status;
+  xSemaphoreTake(s_mutex, portMAX_DELAY);
+  status.loaded = s_loaded;
+  status.ok = s_ok;
+  status.error = !s_error.empty();
+  status.generation = s_generation;
+  xSemaphoreGive(s_mutex);
+  return status;
 }
 
 uint32_t shelfApiGeneration() {

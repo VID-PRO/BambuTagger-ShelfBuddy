@@ -1,11 +1,13 @@
 #include <Arduino.h>
 #include <ArduinoOTA.h>
+#include <ESPmDNS.h>
 #include <WiFi.h>
 #include <lvgl.h>
 
 #include "api.h"
 #include "config.h"
 #include "display.h"
+#include "settings.h"
 #include "ui.h"
 
 namespace {
@@ -17,7 +19,10 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.printf("\n=== BambuTagger ShelfBuddy %s ===\n", SHELFBUDDY_VERSION);
-  Serial.printf("Bambuddy: %s\n", BAMBUDDY_URL);
+
+  settingsBegin();
+  const ShelfSettings cfg = settingsGet();
+  Serial.printf("Bambuddy: %s\n", cfg.bambuddy_url.c_str());
 
   displayInit();
   uiBegin();
@@ -25,7 +30,7 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(SHELFBUDDY_HOSTNAME);
   WiFi.setSleep(false);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.begin(cfg.wifi_ssid.c_str(), cfg.wifi_password.c_str());
 
   shelfApiBegin();
   s_last_tick_ms = millis();
@@ -39,6 +44,11 @@ void loop() {
   }
 
   if (!s_ota_started && WiFi.status() == WL_CONNECTED) {
+    if (!MDNS.begin(SHELFBUDDY_HOSTNAME)) {
+      Serial.println("[mdns] start failed");
+    } else {
+      Serial.printf("[mdns] %s.local ready\n", SHELFBUDDY_HOSTNAME);
+    }
     ArduinoOTA.setHostname(SHELFBUDDY_HOSTNAME);
     ArduinoOTA.setPassword(OTA_PASSWORD);
     ArduinoOTA.onStart([]() {

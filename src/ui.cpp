@@ -1,11 +1,16 @@
 #include "ui.h"
 #include "api.h"
 #include "config.h"
+#include "settings.h"
+#include "logo_small.h"
 
 #include <Arduino.h>
+#include <WiFi.h>
+#include <esp_system.h>
 #include <lvgl.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <string>
 
@@ -20,19 +25,44 @@ constexpr uint32_t C_TEXT = 0xF5F5F5;
 constexpr uint32_t C_MUTED = 0xA0A0A0;
 constexpr uint32_t C_DIM = 0x707070;
 constexpr uint32_t C_ACCENT = 0x00C64D;
+constexpr uint32_t C_ACCENT_D = 0x00AE42;
 constexpr uint32_t C_RED = 0xFF8888;
 constexpr uint32_t C_AMBER = 0xFFB74D;
+constexpr uint32_t C_KEY = 0x3A3A3A;
+constexpr uint32_t C_KEY_DEL = 0x4A2A2A;
+constexpr uint32_t C_KEY_BRD = 0x555555;
 
+// ---- Shelf page widgets -----------------------------------------------------
 lv_obj_t *s_root = nullptr;
 lv_obj_t *s_grid = nullptr;
 lv_obj_t *s_shelf_name = nullptr;
 lv_obj_t *s_page = nullptr;
 lv_obj_t *s_sub = nullptr;
-lv_obj_t *s_dot = nullptr;
 lv_obj_t *s_hint = nullptr;
+lv_obj_t *s_icon_wifi = nullptr;
+lv_obj_t *s_icon_buddy = nullptr;
 int s_index = 0;
 uint32_t s_seen_generation = 0xFFFFFFFFu;
 
+// ---- Settings page widgets --------------------------------------------------
+lv_obj_t *s_settings = nullptr;
+lv_obj_t *s_net_status = nullptr;
+lv_obj_t *s_field_lbl[4] = {nullptr, nullptr, nullptr, nullptr};
+lv_obj_t *s_msg = nullptr;
+std::string s_draft[4];
+uint32_t s_reboot_at = 0;
+
+// ---- On-screen keyboard -----------------------------------------------------
+lv_obj_t *s_kb_modal = nullptr;
+lv_obj_t *s_kb_title = nullptr;
+lv_obj_t *s_kb_ta = nullptr;
+lv_obj_t *s_kb_shift_btn = nullptr;
+lv_obj_t *s_kb_letter_lbls[26] = {};
+char s_kb_letters[26][2];
+bool s_kb_shift = true;
+int s_kb_field = -1;
+
+// ---- Helpers ----------------------------------------------------------------
 lv_obj_t *makeBase(lv_obj_t *parent, int x, int y, int w, int h) {
   lv_obj_t *o = lv_obj_create(parent);
   lv_obj_set_pos(o, x, y);
@@ -99,6 +129,87 @@ std::string compactName(const std::string &name) {
   return name;
 }
 
+std::string trimCopy(const std::string &src) {
+  size_t a = 0, b = src.size();
+  while (a < b && std::isspace(static_cast<unsigned char>(src[a]))) a++;
+  while (b > a && std::isspace(static_cast<unsigned char>(src[b - 1]))) b--;
+  return src.substr(a, b - a);
+}
+
+std::string masked(const std::string &value) {
+  if (value.empty()) return "(empty)";
+  const size_t n = std::min<size_t>(value.size(), 16);
+  return std::string(n, '*');
+}
+
+void updateStatusIcons() {
+  static int last_wifi = -1;
+  static int last_buddy = -1;
+
+  const wl_status_t ws = WiFi.status();
+  int wifi_state;
+  if (ws == WL_CONNECTED)
+    wifi_state = 2;
+  else if (ws == WL_IDLE_STATUS || ws == WL_DISCONNECTED || ws == WL_SCAN_COMPLETED ||
+           ws == WL_NO_SSID_AVAIL || ws == WL_CONNECT_FAILED)
+    wifi_state = 1;
+  else
+    wifi_state = 0;
+  if (wifi_state != last_wifi) {
+    last_wifi = wifi_state;
+    const uint32_t col = wifi_state == 2 ? C_ACCENT : (wifi_state == 1 ? C_AMBER : C_RED);
+    lv_obj_set_style_text_color(s_icon_wifi, lv_color_hex(col), 0);
+  }
+
+  const ShelfStatus st = shelfApiStatus();
+  int buddy_state;
+  if (st.ok)
+    buddy_state = 2;
+  else if (st.loaded)
+    buddy_state = 1;  // stale data, last fetch failed
+  else if (st.error)
+    buddy_state = 0;  // no data, backend unreachable
+  else
+    buddy_state = 3;  // loading
+  if (buddy_state != last_buddy) {
+    last_buddy = buddy_state;
+    const uint32_t col = buddy_state == 2 ? C_ACCENT
+                         : buddy_state == 1 ? C_AMBER
+                         : buddy_state == 3 ? C_MUTED
+                                            : C_RED;
+    lv_obj_set_style_text_color(s_icon_buddy, lv_color_hex(col), 0);
+  }
+}
+
+void updateNetStatus() {
+  if (s_net_status == nullptr) return;
+  char buf[160];
+  if (WiFi.status() == WL_CONNECTED) {
+    const String ip = WiFi.localIP().toString();
+    snprintf(buf, sizeof(buf), "WiFi: %s  (%s)", WiFi.SSID().c_str(), ip.c_str());
+  } else {
+    snprintf(buf, sizeof(buf), "WiFi: not connected");
+  }
+  lv_label_set_text(s_net_status, buf);
+}
+
+void updateFieldLabels() {
+  for (int i = 0; i < 4; i++) {
+    if (s_field_lbl[i] == nullptr) continue;
+    std::string text;
+    if (i == 1 || i == 3)
+      text = masked(s_draft[i]);
+    else
+      text = s_draft[i].empty() ? "(not set)" : s_draft[i];
+    lv_label_set_text(s_field_lbl[i], text.c_str());
+    lv_obj_set_style_text_color(
+        s_field_lbl[i],
+        lv_color_hex((i == 1 || i == 3) && s_draft[i].empty() ? C_DIM
+                                                              : (s_draft[i].empty() ? C_DIM : C_TEXT)),
+        0);
+  }
+}
+
 void renderShelf();
 
 void switchShelf(int delta) {
@@ -121,14 +232,12 @@ void renderShelf() {
     lv_label_set_text(s_page, "");
     if (snap.error.empty()) {
       lv_label_set_text(s_sub, "Loading...");
-      lv_obj_set_style_bg_color(s_dot, lv_color_hex(0x808080), 0);
       showGridMessage("Connecting to Bambuddy...", C_MUTED);
     } else {
       lv_label_set_text(s_sub, snap.error.c_str());
-      lv_obj_set_style_bg_color(s_dot, lv_color_hex(C_RED), 0);
       showGridMessage("Bambuddy not reachable", C_RED);
     }
-    lv_label_set_text(s_hint, "Swipe left / right to change shelf");
+    lv_label_set_text(s_hint, "Swipe down: Settings  ·  Swipe left/right: Shelf");
     return;
   }
 
@@ -136,9 +245,8 @@ void renderShelf() {
     lv_label_set_text(s_shelf_name, "No shelves");
     lv_label_set_text(s_sub, "No storage locations in Bambuddy");
     lv_label_set_text(s_page, "");
-    lv_obj_set_style_bg_color(s_dot, lv_color_hex(snap.ok ? C_AMBER : C_RED), 0);
     showGridMessage("No storage locations found in Bambuddy", C_MUTED);
-    lv_label_set_text(s_hint, "Swipe left / right to change shelf");
+    lv_label_set_text(s_hint, "Swipe down: Settings  ·  Swipe left/right: Shelf");
     return;
   }
 
@@ -156,18 +264,11 @@ void renderShelf() {
   for (const auto &slot : sh.slots) {
     if (!slot.swatches.empty()) filled++;
   }
-  char sub_buf[128];
-  if (snap.ok) {
-    snprintf(sub_buf, sizeof(sub_buf), "%d / %d filled", filled, (int) sh.slots.size());
-    lv_obj_set_style_bg_color(s_dot, lv_color_hex(C_ACCENT), 0);
-  } else {
-    snprintf(sub_buf, sizeof(sub_buf), "%d / %d filled - offline", filled,
-             (int) sh.slots.size());
-    lv_obj_set_style_bg_color(s_dot, lv_color_hex(C_AMBER), 0);
-  }
+  char sub_buf[64];
+  snprintf(sub_buf, sizeof(sub_buf), "%d / %d filled", filled, (int) sh.slots.size());
   lv_label_set_text(s_sub, sub_buf);
-  lv_label_set_text(s_hint, n <= 1 ? "One shelf in Bambuddy"
-                                   : "Swipe left / right to change shelf");
+  lv_label_set_text(s_hint, n <= 1 ? "Swipe down: Settings"
+                                   : "Swipe down: Settings  ·  Swipe left/right: Shelf");
 
   const int m = (int) sh.slots.size();
   if (m == 0) {
@@ -236,9 +337,348 @@ void renderShelf() {
   }
 }
 
+// ---- On-screen keyboard -----------------------------------------------------
+void kbCharCb(lv_event_t *e) {
+  const char *ch = static_cast<const char *>(lv_event_get_user_data(e));
+  if (ch != nullptr && s_kb_ta != nullptr) lv_textarea_add_text(s_kb_ta, ch);
+}
+
+void kbLetterCb(lv_event_t *e) {
+  const int idx = (int) (intptr_t) lv_event_get_user_data(e);
+  if (idx >= 0 && idx < 26 && s_kb_ta != nullptr) {
+    lv_textarea_add_char(s_kb_ta, (uint32_t) (unsigned char) s_kb_letters[idx][0]);
+  }
+}
+
+void kbBackCb(lv_event_t *e) {
+  (void) e;
+  if (s_kb_ta != nullptr) lv_textarea_delete_char(s_kb_ta);
+}
+
+void kbClearCb(lv_event_t *e) {
+  (void) e;
+  if (s_kb_ta != nullptr) lv_textarea_set_text(s_kb_ta, "");
+}
+
+void kbShiftCb(lv_event_t *e) {
+  (void) e;
+  s_kb_shift = !s_kb_shift;
+  for (int i = 0; i < 26; i++) {
+    s_kb_letters[i][0] = (char) ((s_kb_shift ? 'A' : 'a') + i);
+    if (s_kb_letter_lbls[i] != nullptr) lv_label_set_text(s_kb_letter_lbls[i], s_kb_letters[i]);
+  }
+  if (s_kb_shift_btn != nullptr) {
+    lv_obj_set_style_bg_color(s_kb_shift_btn,
+                              lv_color_hex(s_kb_shift ? C_ACCENT_D : C_KEY), 0);
+  }
+}
+
+void kbDoneCb(lv_event_t *e) {
+  (void) e;
+  if (s_kb_field >= 0 && s_kb_field < 4 && s_kb_ta != nullptr) {
+    const char *txt = lv_textarea_get_text(s_kb_ta);
+    s_draft[s_kb_field] = txt ? txt : "";
+    updateFieldLabels();
+  }
+  if (s_kb_modal != nullptr) lv_obj_add_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
+  s_kb_field = -1;
+}
+
+lv_obj_t *kbMakeKey(lv_obj_t *row, const char *text, lv_event_cb_t cb, void *user,
+                    uint32_t bg, int grow = 1) {
+  lv_obj_t *b = lv_obj_create(row);
+  lv_obj_set_height(b, 27);
+  lv_obj_set_flex_grow(b, grow);
+  lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(b, lv_color_hex(0x4C4C4C), LV_STATE_PRESSED);
+  lv_obj_set_style_border_width(b, 1, 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(C_KEY_BRD), 0);
+  lv_obj_set_style_border_opa(b, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(b, 5, 0);
+  lv_obj_set_style_pad_all(b, 0, 0);
+  lv_obj_set_style_shadow_width(b, 0, 0);
+  lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
+  lv_obj_t *l = lv_label_create(b);
+  lv_label_set_text(l, text);
+  lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(C_TEXT), 0);
+  lv_obj_center(l);
+  lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
+  return b;
+}
+
+lv_obj_t *kbMakeRow(lv_obj_t *parent) {
+  lv_obj_t *row = lv_obj_create(parent);
+  lv_obj_set_size(row, lv_pct(100), 27);
+  lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(row, 0, 0);
+  lv_obj_set_style_pad_all(row, 0, 0);
+  lv_obj_set_style_pad_column(row, 2, 0);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  return row;
+}
+
+void buildKeyboard(lv_obj_t *card) {
+  for (int i = 0; i < 26; i++) {
+    s_kb_letters[i][0] = (char) ('A' + i);
+    s_kb_letters[i][1] = 0;
+    s_kb_letter_lbls[i] = nullptr;
+  }
+  s_kb_shift = true;
+
+  lv_obj_t *keys = makeBase(card, 8, 78, 304, 186);
+  lv_obj_set_flex_flow(keys, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_style_pad_row(keys, 3, 0);
+
+  {
+    lv_obj_t *row = kbMakeRow(keys);
+    static const char *const DIGITS[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
+    for (int i = 0; i < 10; i++)
+      kbMakeKey(row, DIGITS[i], kbCharCb, (void *) DIGITS[i], C_KEY);
+  }
+  {
+    lv_obj_t *row = kbMakeRow(keys);
+    for (int i = 0; i < 10; i++) {
+      lv_obj_t *b = kbMakeKey(row, "", kbLetterCb, (void *) (intptr_t) i, C_KEY);
+      s_kb_letter_lbls[i] = lv_obj_get_child(b, 0);
+      lv_label_set_text(s_kb_letter_lbls[i], s_kb_letters[i]);
+    }
+  }
+  {
+    lv_obj_t *row = kbMakeRow(keys);
+    for (int i = 10; i < 19; i++) {
+      lv_obj_t *b = kbMakeKey(row, "", kbLetterCb, (void *) (intptr_t) i, C_KEY);
+      s_kb_letter_lbls[i] = lv_obj_get_child(b, 0);
+      lv_label_set_text(s_kb_letter_lbls[i], s_kb_letters[i]);
+    }
+    kbMakeKey(row, "DEL", kbBackCb, nullptr, C_KEY_DEL);
+  }
+  {
+    lv_obj_t *row = kbMakeRow(keys);
+    for (int i = 19; i < 26; i++) {
+      lv_obj_t *b = kbMakeKey(row, "", kbLetterCb, (void *) (intptr_t) i, C_KEY);
+      s_kb_letter_lbls[i] = lv_obj_get_child(b, 0);
+      lv_label_set_text(s_kb_letter_lbls[i], s_kb_letters[i]);
+    }
+    static const char *const DOT = ".";
+    static const char *const DASH = "-";
+    static const char *const UNDER = "_";
+    kbMakeKey(row, ".", kbCharCb, (void *) DOT, C_KEY);
+    kbMakeKey(row, "-", kbCharCb, (void *) DASH, C_KEY);
+    kbMakeKey(row, "_", kbCharCb, (void *) UNDER, C_KEY);
+  }
+  {
+    lv_obj_t *row = kbMakeRow(keys);
+    static const char *const SYMS[] = {":", "/", "?", "&", "=", "@", "+", "%", "#", "*"};
+    for (int i = 0; i < 10; i++)
+      kbMakeKey(row, SYMS[i], kbCharCb, (void *) SYMS[i], C_KEY);
+  }
+  {
+    lv_obj_t *row = kbMakeRow(keys);
+    s_kb_shift_btn = kbMakeKey(row, "Shift", kbShiftCb, nullptr, C_ACCENT_D);
+    kbMakeKey(row, "Clear", kbClearCb, nullptr, C_KEY);
+    static const char *const SPACE = " ";
+    kbMakeKey(row, "Space", kbCharCb, (void *) SPACE, C_KEY, 2);
+    kbMakeKey(row, "Done", kbDoneCb, nullptr, C_ACCENT_D);
+  }
+}
+
+void openKeyboard(int field) {
+  if (s_kb_modal == nullptr || s_kb_ta == nullptr || field < 0 || field > 3) return;
+  s_kb_field = field;
+  static const char *const TITLES[4] = {"WiFi SSID", "WiFi password", "Bambuddy URL",
+                                        "Bambuddy API key"};
+  lv_label_set_text(s_kb_title, TITLES[field]);
+  lv_textarea_set_password_mode(s_kb_ta, field == 1 || field == 3);
+  lv_textarea_set_text(s_kb_ta, s_draft[field].c_str());
+  lv_textarea_set_cursor_pos(s_kb_ta, LV_TEXTAREA_CURSOR_LAST);
+  lv_obj_remove_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(s_kb_modal);
+}
+
+void fieldClickCb(lv_event_t *e) {
+  const int field = (int) (intptr_t) lv_event_get_user_data(e);
+  openKeyboard(field);
+}
+
+// ---- Settings page ----------------------------------------------------------
+void openSettings() {
+  if (s_settings == nullptr) return;
+  updateNetStatus();
+  updateFieldLabels();
+  lv_obj_remove_flag(s_settings, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(s_settings);
+  if (s_kb_modal != nullptr) lv_obj_move_foreground(s_kb_modal);
+}
+
+void closeSettings() {
+  if (s_settings == nullptr) return;
+  if (s_kb_modal != nullptr) lv_obj_add_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
+  s_kb_field = -1;
+  lv_obj_add_flag(s_settings, LV_OBJ_FLAG_HIDDEN);
+}
+
+void backCb(lv_event_t *e) {
+  (void) e;
+  closeSettings();
+}
+
+void saveCb(lv_event_t *e) {
+  (void) e;
+  if (s_msg == nullptr) return;
+  std::string ssid = trimCopy(s_draft[0]);
+  std::string pass = s_draft[1];
+  std::string url = trimCopy(s_draft[2]);
+  while (!url.empty() && url.back() == '/') url.pop_back();
+  std::string key = trimCopy(s_draft[3]);
+
+  if (ssid.empty()) {
+    lv_label_set_text(s_msg, "WiFi SSID must not be empty.");
+    lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
+    return;
+  }
+  if (!(url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0)) {
+    lv_label_set_text(s_msg, "Bambuddy URL must start with http:// or https://");
+    lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
+    return;
+  }
+  if (key.empty()) {
+    lv_label_set_text(s_msg, "Bambuddy API key must not be empty.");
+    lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
+    return;
+  }
+
+  ShelfSettings cfg;
+  cfg.wifi_ssid = ssid;
+  cfg.wifi_password = pass;
+  cfg.bambuddy_url = url;
+  cfg.bambuddy_api_key = key;
+  if (!settingsSave(cfg)) {
+    lv_label_set_text(s_msg, "Could not save settings.");
+    lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
+    return;
+  }
+  lv_label_set_text(s_msg, "Saved - restarting...");
+  lv_obj_set_style_text_color(s_msg, lv_color_hex(C_ACCENT), 0);
+  s_reboot_at = millis() + 1500;
+}
+
+void buildSettingsPage() {
+  s_settings = makeBox(s_root, 0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG, 0);
+  lv_obj_add_flag(s_settings, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(s_settings, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_add_event_cb(
+      s_settings,
+      [](lv_event_t *e) {
+        lv_indev_t *indev = lv_indev_active();
+        if (indev == nullptr) return;
+        if (lv_indev_get_gesture_dir(indev) == LV_DIR_TOP) {
+          lv_indev_wait_release(indev);
+          closeSettings();
+        }
+      },
+      LV_EVENT_GESTURE, nullptr);
+
+  makeBox(s_settings, 0, 0, LCD_WIDTH, 50, C_BAR, 0);
+  lv_obj_t *back = makeBox(s_settings, 8, 8, 64, 34, 0x2D2D2D, 7, 1, 0x444444);
+  lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(back, backCb, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t *back_lbl = makeLabel(back, 0, 8, 64, 18, "Back", &lv_font_montserrat_14, C_TEXT);
+  lv_obj_set_style_text_align(back_lbl, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_t *title = makeLabel(s_settings, 78, 13, 164, 24, "Settings",
+                              &lv_font_montserrat_20, C_ACCENT);
+  lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+
+  makeBox(s_settings, 0, 50, LCD_WIDTH, 1, 0x333333, 0);
+
+  s_net_status = makeLabel(s_settings, 10, 58, 300, 18, "", &lv_font_montserrat_12, C_MUTED);
+  lv_label_set_long_mode(s_net_status, LV_LABEL_LONG_DOT);
+
+  static const char *const FIELD_NAMES[4] = {"WiFi SSID", "WiFi password", "Bambuddy URL",
+                                             "Bambuddy API key"};
+  const int row_y[4] = {82, 148, 214, 280};
+  for (int i = 0; i < 4; i++) {
+    makeLabel(s_settings, 12, row_y[i], 296, 16, FIELD_NAMES[i], &lv_font_montserrat_12, C_MUTED);
+    lv_obj_t *field = makeBox(s_settings, 10, row_y[i] + 18, 300, 38, 0x2D2D2D, 8, 1, C_BORDER);
+    lv_obj_add_flag(field, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(field, fieldClickCb, LV_EVENT_CLICKED, (void *) (intptr_t) i);
+    s_field_lbl[i] = makeLabel(field, 12, 8, 276, 22, "", &lv_font_montserrat_14, C_TEXT);
+    lv_label_set_long_mode(s_field_lbl[i], LV_LABEL_LONG_DOT);
+  }
+
+  lv_obj_t *save = makeBox(s_settings, 10, 350, 300, 40, C_ACCENT_D, 8, 1, C_ACCENT);
+  lv_obj_add_flag(save, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(save, saveCb, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t *save_lbl = makeLabel(save, 0, 10, 300, 20, "Save & Restart",
+                                 &lv_font_montserrat_16, C_TEXT);
+  lv_obj_set_style_text_align(save_lbl, LV_TEXT_ALIGN_CENTER, 0);
+
+  s_msg = makeLabel(s_settings, 10, 400, 300, 44, "", &lv_font_montserrat_12, C_MUTED);
+  lv_label_set_long_mode(s_msg, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_align(s_msg, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_t *hint = makeLabel(s_settings, 0, 458, LCD_WIDTH, 16,
+                             "Swipe up or Back to close", &lv_font_montserrat_12, C_DIM);
+  lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_add_flag(s_settings, LV_OBJ_FLAG_HIDDEN);
+
+  // Keyboard bottom sheet.
+  s_kb_modal = makeBox(s_root, 0, 0, LCD_WIDTH, LCD_HEIGHT, 0x000000, 0);
+  lv_obj_set_style_bg_opa(s_kb_modal, LV_OPA_50, 0);
+  lv_obj_add_flag(s_kb_modal, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(
+      s_kb_modal,
+      [](lv_event_t *e) {
+        if (lv_event_get_target(e) != s_kb_modal) return;
+        if (s_kb_modal != nullptr) lv_obj_add_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
+        s_kb_field = -1;
+      },
+      LV_EVENT_CLICKED, nullptr);
+
+  lv_obj_t *card = makeBox(s_kb_modal, 0, 210, LCD_WIDTH, 270, 0x2D2D2D, 12, 2, 0x3D3D3D);
+  s_kb_title = makeLabel(card, 12, 10, 296, 20, "", &lv_font_montserrat_14, C_ACCENT);
+  lv_label_set_long_mode(s_kb_title, LV_LABEL_LONG_DOT);
+
+  s_kb_ta = lv_textarea_create(card);
+  lv_obj_set_pos(s_kb_ta, 10, 34);
+  lv_obj_set_size(s_kb_ta, 300, 36);
+  lv_textarea_set_one_line(s_kb_ta, true);
+  lv_textarea_set_max_length(s_kb_ta, 160);
+  lv_obj_set_style_text_font(s_kb_ta, &lv_font_montserrat_16, 0);
+  lv_obj_set_style_text_color(s_kb_ta, lv_color_hex(C_TEXT), 0);
+  lv_obj_set_style_bg_color(s_kb_ta, lv_color_hex(0x1A1A1A), 0);
+  lv_obj_set_style_bg_opa(s_kb_ta, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(s_kb_ta, 2, 0);
+  lv_obj_set_style_border_color(s_kb_ta, lv_color_hex(0x3D3D3D), 0);
+  lv_obj_set_style_radius(s_kb_ta, 6, 0);
+  lv_obj_set_style_pad_left(s_kb_ta, 8, 0);
+  lv_obj_set_style_pad_right(s_kb_ta, 8, 0);
+  lv_obj_set_style_pad_top(s_kb_ta, 6, 0);
+  lv_obj_set_style_pad_bottom(s_kb_ta, 6, 0);
+  lv_obj_set_style_text_align(s_kb_ta, LV_TEXT_ALIGN_LEFT, 0);
+  lv_obj_remove_flag(s_kb_ta, LV_OBJ_FLAG_SCROLLABLE);
+
+  buildKeyboard(card);
+  lv_obj_add_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
+}
+
 }  // namespace
 
 void uiBegin() {
+  const ShelfSettings cfg = settingsGet();
+  s_draft[0] = cfg.wifi_ssid;
+  s_draft[1] = cfg.wifi_password;
+  s_draft[2] = cfg.bambuddy_url;
+  s_draft[3] = cfg.bambuddy_api_key;
+
   s_root = lv_obj_create(lv_screen_active());
   lv_obj_set_pos(s_root, 0, 0);
   lv_obj_set_size(s_root, LCD_WIDTH, LCD_HEIGHT);
@@ -265,23 +705,38 @@ void uiBegin() {
         } else if (dir == LV_DIR_RIGHT) {
           lv_indev_wait_release(indev);
           switchShelf(-1);
+        } else if (dir == LV_DIR_BOTTOM) {
+          lv_indev_wait_release(indev);
+          openSettings();
         }
       },
       LV_EVENT_GESTURE, nullptr);
 
   makeBox(s_root, 0, 0, LCD_WIDTH, 90, C_BAR, 0);
-  makeLabel(s_root, 14, 8, 292, 16, "BAMBUTAGGER \xC2\xB7 SHELFBUDDY",
-            &lv_font_montserrat_12, C_ACCENT);
 
-  s_shelf_name = makeLabel(s_root, 14, 26, 230, 38, "ShelfBuddy",
+  lv_obj_t *logo = lv_image_create(s_root);
+  lv_image_set_src(logo, &buddy_logo_small);
+  lv_obj_set_pos(logo, 10, 5);
+  lv_obj_remove_flag(logo, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(logo, LV_OBJ_FLAG_SCROLLABLE);
+
+  makeLabel(s_root, 143, 10, 118, 16, "SHELFBUDDY", &lv_font_montserrat_12, C_ACCENT);
+
+  s_icon_wifi = makeLabel(s_root, 266, 8, 22, 22, LV_SYMBOL_WIFI,
+                          &lv_font_montserrat_20, C_MUTED);
+  lv_obj_set_style_text_align(s_icon_wifi, LV_TEXT_ALIGN_CENTER, 0);
+  s_icon_buddy = makeLabel(s_root, 290, 8, 22, 22, LV_SYMBOL_UPLOAD,
+                           &lv_font_montserrat_20, C_MUTED);
+  lv_obj_set_style_text_align(s_icon_buddy, LV_TEXT_ALIGN_CENTER, 0);
+
+  s_shelf_name = makeLabel(s_root, 14, 31, 230, 34, "ShelfBuddy",
                            &lv_font_montserrat_28, C_TEXT);
   lv_label_set_long_mode(s_shelf_name, LV_LABEL_LONG_DOT);
 
-  s_page = makeLabel(s_root, 244, 34, 62, 22, "", &lv_font_montserrat_16, C_ACCENT);
+  s_page = makeLabel(s_root, 244, 37, 62, 22, "", &lv_font_montserrat_16, C_ACCENT);
   lv_obj_set_style_text_align(s_page, LV_TEXT_ALIGN_RIGHT, 0);
 
-  s_dot = makeBox(s_root, 14, 68, 8, 8, 0x808080, LV_RADIUS_CIRCLE);
-  s_sub = makeLabel(s_root, 28, 63, 278, 18, "Loading...", &lv_font_montserrat_12, C_MUTED);
+  s_sub = makeLabel(s_root, 14, 67, 292, 16, "Loading...", &lv_font_montserrat_12, C_MUTED);
   lv_label_set_long_mode(s_sub, LV_LABEL_LONG_DOT);
 
   makeBox(s_root, 0, 90, LCD_WIDTH, 1, 0x333333, 0);
@@ -289,18 +744,38 @@ void uiBegin() {
   s_grid = makeBase(s_root, 10, 101, 300, 341);
 
   makeBox(s_root, 0, 452, LCD_WIDTH, 28, C_BAR, 0);
-  s_hint = makeLabel(s_root, 0, 458, LCD_WIDTH, 16, "Swipe left / right to change shelf",
-                     &lv_font_montserrat_12, C_DIM);
+  s_hint = makeLabel(s_root, 0, 458, LCD_WIDTH, 16, "", &lv_font_montserrat_12, C_DIM);
   lv_obj_set_style_text_align(s_hint, LV_TEXT_ALIGN_CENTER, 0);
+
+  buildSettingsPage();
+  updateNetStatus();
+  updateFieldLabels();
+  updateStatusIcons();
 
   renderShelf();
   s_seen_generation = shelfApiGeneration();
 }
 
 void uiLoop() {
-  const uint32_t gen = shelfApiGeneration();
-  if (gen != s_seen_generation) {
-    s_seen_generation = gen;
+  const uint32_t now = millis();
+  static uint32_t last_icons = 0;
+  if (now - last_icons >= 500) {
+    last_icons = now;
+    updateStatusIcons();
+    if (s_settings != nullptr && !lv_obj_has_flag(s_settings, LV_OBJ_FLAG_HIDDEN)) {
+      updateNetStatus();
+    }
+  }
+
+  if (s_reboot_at != 0 && (int32_t) (now - s_reboot_at) >= 0) {
+    s_reboot_at = 0;
+    Serial.println("[settings] restarting...");
+    esp_restart();
+  }
+
+  const ShelfStatus st = shelfApiStatus();
+  if (st.generation != s_seen_generation) {
+    s_seen_generation = st.generation;
     renderShelf();
   }
 }
