@@ -125,6 +125,23 @@ static int naturalCompare(const std::string &a, const std::string &b) {
   return i == a.size() ? -1 : 1;
 }
 
+static std::string trimSpaces(const std::string &src) {
+  size_t a = 0, b = src.size();
+  while (a < b && std::isspace(static_cast<unsigned char>(src[a]))) a++;
+  while (b > a && std::isspace(static_cast<unsigned char>(src[b - 1]))) b--;
+  return src.substr(a, b - a);
+}
+
+static bool equalsIgnoreCase(const std::string &a, const std::string &b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); i++) {
+    if (std::tolower(static_cast<unsigned char>(a[i])) !=
+        std::tolower(static_cast<unsigned char>(b[i])))
+      return false;
+  }
+  return true;
+}
+
 static uint32_t parseHexColor(const std::string &raw) {
   size_t start = 0;
   if (!raw.empty() && raw[0] == '#') start = 1;
@@ -341,6 +358,46 @@ static void buildShelves(const std::vector<LocationRec> &locations,
   out = std::move(shelves);
 }
 
+// First free location in the configured shelf (or first shelf when unset).
+static int findFreeLocationForShelf(const std::string &configured,
+                                    bool &shelf_found, bool &shelf_full) {
+  shelf_found = false;
+  shelf_full = false;
+  if (s_mutex == nullptr) return 0;
+  const std::string want = trimSpaces(configured);
+  int result = 0;
+  xSemaphoreTake(s_mutex, portMAX_DELAY);
+  int idx = -1;
+  if (!s_shelves.empty()) {
+    if (want.empty()) {
+      idx = 0;
+    } else {
+      for (int i = 0; i < (int) s_shelves.size(); i++) {
+        if (equalsIgnoreCase(trimSpaces(s_shelves[i].name), want) ||
+            equalsIgnoreCase(trimSpaces(s_shelves[i].path), want)) {
+          idx = i;
+          break;
+        }
+      }
+    }
+  }
+  if (idx >= 0) {
+    shelf_found = true;
+    for (const auto &slot : s_shelves[idx].slots) {
+      const int capacity = slot.max_spools;
+      const bool free = capacity > 0 ? ((int) slot.swatches.size() < capacity)
+                                     : slot.swatches.empty();
+      if (free) {
+        result = slot.location_id;
+        break;
+      }
+    }
+    if (result <= 0) shelf_full = true;
+  }
+  xSemaphoreGive(s_mutex);
+  return result;
+}
+
 static void publishScanState(const ShelfScanState &next) {
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
   ShelfScanState copy = next;
@@ -396,6 +453,36 @@ static void handleTagScan(const std::string &uid) {
     st.found = false;
     st.error = error.empty() ? "lookup failed" : error;
     st.message = "Lookup failed";
+  }
+
+  // Scanned spool has no location yet: automatically use the first free slot
+  // in the shelf this display is assigned to.
+  if (st.found && st.location_id <= 0) {
+    const ShelfSettings cfg = settingsGet();
+    bool shelf_found = false, shelf_full = false;
+    const int free_loc = findFreeLocationForShelf(cfg.shelf_name, shelf_found, shelf_full);
+    if (free_loc > 0) {
+      const std::string spool_path =
+          "/api/v1/inventory/spools/" + std::to_string(st.spool_id);
+      const std::string payload = "{\"location_id\":" + std::to_string(free_loc) + "}";
+      std::string resp, assign_err;
+      int assign_status = 0;
+      if (httpPatch(spool_path, payload, resp, assign_err, &assign_status)) {
+        st.location_id = free_loc;
+        st.assigned = true;
+        st.error.clear();
+        st.message = "Auto-assigned";
+        Serial.printf("[rfid] auto-assigned spool %d to location %d\n", st.spool_id,
+                      free_loc);
+      } else {
+        st.error = assign_err.empty() ? "assign failed" : assign_err;
+        st.message = "Assign failed";
+      }
+    } else if (shelf_full) {
+      st.message = "No free slot";
+    } else if (!shelf_found) {
+      st.message = "Shelf not found";
+    }
   }
 
   Serial.printf("[rfid] tag %s -> found=%d spool=%d location=%d%s%s\n",

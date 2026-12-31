@@ -315,7 +315,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
             <div class="page-header-copy">
               <div class="eyebrow">Übersicht · ShelfBuddy</div>
               <h1 class="page-title">Regal-<span class="accent">Belegung</span> auf einen Blick</h1>
-              <p class="page-lead">Der WT32-SC01 Plus zeigt deine Bambuddy-Lagerorte im Portrait-Format: ein Regal pro Seite, Swipes wechseln das Regal, die Farbkreise zeigen die zugeordneten Spulen.</p>
+              <p class="page-lead">Der WT32-SC01 Plus zeigt die Bambuddy-Lagerorte eines Regals im Portrait-Format: ein Display pro Regal, die Farbkreise zeigen die zugeordneten Spulen.</p>
             </div>
           </div>
 
@@ -353,7 +353,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
               <div>
                 <div class="eyebrow">Live-Vorschau</div>
                 <h2 class="card-title">Aktuelles Regal</h2>
-                <p class="card-sub">So sieht die aktuelle Seite auf dem Display aus (Portrait 320×480, Swipe links/rechts wechselt das Regal).</p>
+                <p class="card-sub">So sieht das konfigurierte Regal auf dem Display aus (Portrait 320×480, ein Display pro Regal).</p>
               </div>
               <div class="card-action"><a class="btn btn-outline btn-sm" href="#/shelves">Alle Regale</a></div>
             </div>
@@ -384,7 +384,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
             <div class="page-header-copy">
               <div class="eyebrow">Einstellungen · Netzwerk &amp; Bambuddy</div>
               <h1 class="page-title">Verbindung <span class="accent">konfigurieren</span></h1>
-              <p class="page-lead">WiFi und Bambuddy-Verbindung werden im Flash (NVS) gespeichert. Dieselben Einstellungen stehen auf dem Touchscreen unter <b>Settings</b> (nach unten wischen) bereit.</p>
+              <p class="page-lead">WiFi, Bambuddy-Verbindung, Regal Name und Hervorhebungs-Timeout werden im Flash (NVS) gespeichert. Dieselben Einstellungen stehen auf dem Touchscreen unter <b>Settings</b> (nach unten wischen) bereit.</p>
             </div>
           </div>
           <form id="formSettings" autocomplete="off">
@@ -436,6 +436,11 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
                   <h2 class="card-title">Hervorhebung</h2>
                   <p class="card-sub">Wie lange ein gescannter Spool auf dem Display markiert bleibt, bevor die Hervorhebung automatisch verschwindet.</p>
                 </div>
+              </div>
+              <div class="field" style="max-width:280px">
+                <label class="field-label" for="shelfName">Regal Name</label>
+                <input class="input" type="text" id="shelfName" maxlength="64" placeholder="z. B. Billy-01">
+                <p class="field-hint">Name des obersten Bambuddy-Lagerorts (Regal). Leer = erstes Regal.</p>
               </div>
               <div class="field" style="max-width:280px;margin-bottom:0">
                 <label class="field-label" for="timeoutS">Timeout (Sekunden)</label>
@@ -535,7 +540,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
                 </div>
               </div>
             </div>
-            <div class="preview-note">Display-Vorschau 320×480 · Swipe links/rechts wechselt das Regal, Swipe nach unten öffnet die Einstellungen.</div>
+            <div class="preview-note">Display-Vorschau 320×480 · zeigt das konfigurierte Regal, Swipe nach unten öffnet die Einstellungen.</div>
           </div>
         </div>
       </aside>
@@ -554,7 +559,7 @@ const $ = id => document.getElementById(id);
 const ROUTES = ['overview', 'shelves', 'settings', 'system'];
 let shelves = [];
 let shelfIndex = 0;
-const dispShelfIndex = 0;
+let configuredShelf = '';
 
 function parseRoute() {
   const raw = (location.hash || '#/').replace(/^#\/?/, '').split('?')[0].toLowerCase();
@@ -689,18 +694,31 @@ function renderShelfViews() {
   $('railShelf').textContent = sh.name || sh.path || '–';
   $('railFilled').textContent = `${filled} / ${slots.length}`;
 
-  // Display preview (320x480 grid, positioned by Row/Col)
-  const disp = shelves[Math.min(dispShelfIndex, shelves.length - 1)];
+  // Display preview (320x480 grid, positioned by Row/Col) – one display per shelf
+  const wantedShelf = configuredShelf.trim().toLowerCase();
+  let disp = shelves.find(sh => {
+    if (!wantedShelf) return true;
+    return (sh.name || '').trim().toLowerCase() === wantedShelf || (sh.path || '').trim().toLowerCase() === wantedShelf;
+  });
+  if (!disp && !wantedShelf) disp = shelves[0];
+  if (!disp) {
+    $('dispName').textContent = configuredShelf || 'Shelf';
+    $('dispPage').textContent = '';
+    $('dispSub').textContent = 'Shelf not found';
+    $('dispGrid').innerHTML = '';
+    $('dispHint').textContent = 'Swipe down: Settings';
+    return;
+  }
   const dslots = disp.slots || [];
   const dfilled = dslots.filter(s => (s.swatches || []).length > 0).length;
   $('dispName').textContent = disp.name || disp.path || 'Shelf';
-  $('dispPage').textContent = `${Math.min(dispShelfIndex, shelves.length - 1) + 1} / ${shelves.length}`;
+  $('dispPage').textContent = '';
   $('dispSub').textContent = `${dfilled} / ${dslots.length} filled`;
   const dgrid = computeGrid(dslots);
   $('dispGrid').style.gridTemplateColumns = `repeat(${dgrid.cols}, minmax(0, 1fr))`;
   $('dispGrid').style.gridTemplateRows = `repeat(${dgrid.rows}, minmax(0, 1fr))`;
   $('dispGrid').innerHTML = dslots.map((slot, i) => dispTileHtml(slot, dgrid.cells[i])).join('');
-  $('dispHint').textContent = shelves.length <= 1 ? 'Swipe down: Settings' : 'Swipe down: Settings · Swipe left/right: Shelf';
+  $('dispHint').textContent = 'Swipe down: Settings';
 }
 
 async function refreshStatus() {
@@ -780,7 +798,10 @@ async function loadSettings() {
     $('apiKey').placeholder = s.bambuddy_api_key_set ? 'leer lassen = unverändert' : 'API-Key eingeben';
     $('passState').textContent = s.wifi_password_set ? '· gesetzt' : '· nicht gesetzt';
     $('keyState').textContent = s.bambuddy_api_key_set ? '· gesetzt' : '· nicht gesetzt';
+    configuredShelf = s.shelf_name || '';
+    $('shelfName').value = configuredShelf;
     $('timeoutS').value = s.highlight_timeout_s ?? 10;
+    renderShelfViews();
   } catch (e) {
     $('settingsMsg').textContent = 'Einstellungen konnten nicht geladen werden: ' + e.message;
     $('settingsMsg').className = 'msg err';
@@ -829,6 +850,7 @@ $('formSettings').onsubmit = async (ev) => {
   const payload = {
     wifi_ssid: $('wifiSsid').value.trim(),
     bambuddy_url: $('bambuddyUrl').value.trim(),
+    shelf_name: $('shelfName').value.trim(),
     highlight_timeout_s: timeoutValue
   };
   const pass = $('wifiPass').value;

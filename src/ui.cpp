@@ -42,7 +42,7 @@ lv_obj_t *s_sub = nullptr;
 lv_obj_t *s_hint = nullptr;
 lv_obj_t *s_icon_wifi = nullptr;
 lv_obj_t *s_icon_buddy = nullptr;
-int s_index = 0;
+std::string s_shelf_setting;
 uint32_t s_seen_generation = 0xFFFFFFFFu;
 uint32_t s_seen_scan_rev = 0xFFFFFFFFu;
 
@@ -61,9 +61,9 @@ struct GridLayout {
 // ---- Settings page widgets --------------------------------------------------
 lv_obj_t *s_settings = nullptr;
 lv_obj_t *s_net_status = nullptr;
-lv_obj_t *s_field_lbl[5] = {};
+lv_obj_t *s_field_lbl[6] = {};
 lv_obj_t *s_msg = nullptr;
-std::string s_draft[5];
+std::string s_draft[6];
 uint32_t s_reboot_at = 0;
 uint32_t s_highlight_timeout_ms = 10000;
 
@@ -197,23 +197,35 @@ std::string findSlotDisplayName(const ShelfState &snap, int location_id) {
   return "Location #" + std::to_string(location_id);
 }
 
-void focusLocation(int location_id) {
-  ShelfState snap = shelfApiSnapshot();
-  for (int si = 0; si < (int) snap.shelves.size(); si++) {
-    for (const auto &slot : snap.shelves[si].slots) {
-      if (slot.location_id == location_id) {
-        s_index = si;
-        return;
-      }
-    }
-  }
-}
-
 std::string trimCopy(const std::string &src) {
   size_t a = 0, b = src.size();
   while (a < b && std::isspace(static_cast<unsigned char>(src[a]))) a++;
   while (b > a && std::isspace(static_cast<unsigned char>(src[b - 1]))) b--;
   return src.substr(a, b - a);
+}
+
+bool equalsIgnoreCase(const std::string &a, const std::string &b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); i++) {
+    if (std::tolower(static_cast<unsigned char>(a[i])) !=
+        std::tolower(static_cast<unsigned char>(b[i])))
+      return false;
+  }
+  return true;
+}
+
+// One display per shelf: find the configured top-level shelf (empty = first).
+int findConfiguredShelfIndex(const std::vector<ShelfPage> &shelves,
+                             const std::string &configured) {
+  if (shelves.empty()) return -1;
+  const std::string want = trimCopy(configured);
+  if (want.empty()) return 0;
+  for (int i = 0; i < (int) shelves.size(); i++) {
+    if (equalsIgnoreCase(trimCopy(shelves[i].name), want) ||
+        equalsIgnoreCase(trimCopy(shelves[i].path), want))
+      return i;
+  }
+  return -1;
 }
 
 std::string masked(const std::string &value) {
@@ -274,10 +286,12 @@ void updateNetStatus() {
 }
 
 void updateFieldLabels() {
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 6; i++) {
     if (s_field_lbl[i] == nullptr) continue;
     std::string text;
     if (i == 4)
+      text = s_draft[i].empty() ? "(first shelf)" : s_draft[i];
+    else if (i == 5)
       text = s_draft[i].empty() ? "(not set)" : s_draft[i] + " s";
     else if (i == 1 || i == 3)
       text = masked(s_draft[i]);
@@ -292,17 +306,6 @@ void updateFieldLabels() {
 }
 
 void renderShelf();
-
-void switchShelf(int delta) {
-  ShelfState snap = shelfApiSnapshot();
-  const int n = (int) snap.shelves.size();
-  if (n <= 1) return;
-  int idx = s_index + delta;
-  if (idx >= n) idx = 0;
-  if (idx < 0) idx = n - 1;
-  s_index = idx;
-  renderShelf();
-}
 
 void slotClickCb(lv_event_t *e) {
   const int location_id = (int) (intptr_t) lv_event_get_user_data(e);
@@ -324,7 +327,7 @@ void renderShelf() {
       lv_label_set_text(s_sub, snap.error.c_str());
       showGridMessage("Bambuddy not reachable", C_RED);
     }
-    lv_label_set_text(s_hint, "Swipe down: Settings  ·  Swipe left/right: Shelf");
+    lv_label_set_text(s_hint, "Swipe down: Settings");
     return;
   }
 
@@ -333,19 +336,26 @@ void renderShelf() {
     lv_label_set_text(s_sub, "No storage locations in Bambuddy");
     lv_label_set_text(s_page, "");
     showGridMessage("No storage locations found in Bambuddy", C_MUTED);
-    lv_label_set_text(s_hint, "Swipe down: Settings  ·  Swipe left/right: Shelf");
+    lv_label_set_text(s_hint, "Swipe down: Settings");
     return;
   }
 
-  const int n = (int) snap.shelves.size();
-  if (s_index < 0) s_index = 0;
-  if (s_index >= n) s_index = n - 1;
-  const ShelfPage &sh = snap.shelves[s_index];
+  const int shelf_idx = findConfiguredShelfIndex(snap.shelves, s_shelf_setting);
+  if (shelf_idx < 0) {
+    const std::string wanted = trimCopy(s_shelf_setting);
+    lv_label_set_text(s_shelf_name, wanted.empty() ? "Shelf" : wanted.c_str());
+    char sub_found[96];
+    snprintf(sub_found, sizeof(sub_found), "Shelf not found: %s", wanted.c_str());
+    lv_label_set_text(s_sub, sub_found);
+    lv_label_set_text(s_page, "");
+    showGridMessage("Configured shelf not found in Bambuddy", C_RED);
+    lv_label_set_text(s_hint, "Swipe down: Settings");
+    return;
+  }
+  const ShelfPage &sh = snap.shelves[shelf_idx];
 
   lv_label_set_text(s_shelf_name, sh.name.c_str());
-  char page_buf[16];
-  snprintf(page_buf, sizeof(page_buf), "%d / %d", s_index + 1, n);
-  lv_label_set_text(s_page, page_buf);
+  lv_label_set_text(s_page, "");
 
   int filled = 0;
   for (const auto &slot : sh.slots) {
@@ -378,8 +388,20 @@ void renderShelf() {
       if (scan.assigning) {
         snprintf(sub_buf, sizeof(sub_buf), "%s -> saving...", label.c_str());
       } else if (scan.location_id > 0) {
-        snprintf(sub_buf, sizeof(sub_buf), "%s -> %s", label.c_str(),
-                 findSlotDisplayName(snap, scan.location_id).c_str());
+        std::string loc_name = findSlotDisplayName(snap, scan.location_id);
+        bool on_this_shelf = false;
+        for (const auto &slot : sh.slots) {
+          if (slot.location_id == scan.location_id) {
+            on_this_shelf = true;
+            break;
+          }
+        }
+        if (!on_this_shelf) loc_name += " (other)";
+        snprintf(sub_buf, sizeof(sub_buf), "%s -> %s", label.c_str(), loc_name.c_str());
+      } else if (scan.message == "No free slot") {
+        snprintf(sub_buf, sizeof(sub_buf), "%s - no free slot", label.c_str());
+      } else if (scan.message == "Shelf not found") {
+        snprintf(sub_buf, sizeof(sub_buf), "%s - shelf not found", label.c_str());
       } else if (!scan.error.empty()) {
         snprintf(sub_buf, sizeof(sub_buf), "%s - assign failed", label.c_str());
       } else {
@@ -399,8 +421,7 @@ void renderShelf() {
   else if (scan.assigning)
     lv_label_set_text(s_hint, "Saving location...");
   else
-    lv_label_set_text(s_hint, n <= 1 ? "Swipe down: Settings"
-                                     : "Swipe down: Settings  ·  Swipe left/right: Shelf");
+    lv_label_set_text(s_hint, "Swipe down: Settings");
 
   const int m = (int) sh.slots.size();
   if (m == 0) {
@@ -535,7 +556,7 @@ void kbShiftCb(lv_event_t *e) {
 
 void kbDoneCb(lv_event_t *e) {
   (void) e;
-  if (s_kb_field >= 0 && s_kb_field < 5 && s_kb_ta != nullptr) {
+  if (s_kb_field >= 0 && s_kb_field < 6 && s_kb_ta != nullptr) {
     const char *txt = lv_textarea_get_text(s_kb_ta);
     s_draft[s_kb_field] = txt ? txt : "";
     updateFieldLabels();
@@ -650,13 +671,14 @@ void buildKeyboard(lv_obj_t *card) {
 }
 
 void openKeyboard(int field) {
-  if (s_kb_modal == nullptr || s_kb_ta == nullptr || field < 0 || field > 4) return;
+  if (s_kb_modal == nullptr || s_kb_ta == nullptr || field < 0 || field > 5) return;
   s_kb_field = field;
-  static const char *const TITLES[5] = {"WiFi SSID", "WiFi password", "Bambuddy URL",
-                                        "Bambuddy API key", "Highlight timeout (s)"};
+  static const char *const TITLES[6] = {"WiFi SSID", "WiFi password", "Bambuddy URL",
+                                        "Bambuddy API key", "Shelf name",
+                                        "Highlight timeout (s)"};
   lv_label_set_text(s_kb_title, TITLES[field]);
   lv_textarea_set_password_mode(s_kb_ta, field == 1 || field == 3);
-  lv_textarea_set_max_length(s_kb_ta, field == 4 ? 4 : 160);
+  lv_textarea_set_max_length(s_kb_ta, field == 5 ? 4 : (field == 4 ? 64 : 160));
   lv_textarea_set_text(s_kb_ta, s_draft[field].c_str());
   lv_textarea_set_cursor_pos(s_kb_ta, LV_TEXTAREA_CURSOR_LAST);
   lv_obj_remove_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
@@ -698,7 +720,8 @@ void saveCb(lv_event_t *e) {
   std::string url = trimCopy(s_draft[2]);
   while (!url.empty() && url.back() == '/') url.pop_back();
   std::string key = trimCopy(s_draft[3]);
-  const std::string timeout_txt = trimCopy(s_draft[4]);
+  const std::string shelf_name = trimCopy(s_draft[4]);
+  const std::string timeout_txt = trimCopy(s_draft[5]);
 
   if (ssid.empty()) {
     lv_label_set_text(s_msg, "WiFi SSID must not be empty.");
@@ -729,6 +752,7 @@ void saveCb(lv_event_t *e) {
   cfg.wifi_password = pass;
   cfg.bambuddy_url = url;
   cfg.bambuddy_api_key = key;
+  cfg.shelf_name = shelf_name;
   cfg.highlight_timeout_s = static_cast<uint16_t>(timeout_s);
   if (!settingsSave(cfg)) {
     lv_label_set_text(s_msg, "Could not save settings.");
@@ -736,6 +760,7 @@ void saveCb(lv_event_t *e) {
     return;
   }
   s_highlight_timeout_ms = static_cast<uint32_t>(timeout_s) * 1000u;
+  s_shelf_setting = shelf_name;
   lv_label_set_text(s_msg, "Saved - restarting...");
   lv_obj_set_style_text_color(s_msg, lv_color_hex(C_ACCENT), 0);
   s_reboot_at = millis() + 1500;
@@ -773,26 +798,27 @@ void buildSettingsPage() {
   s_net_status = makeLabel(s_settings, 10, 54, 300, 16, "", &lv_font_montserrat_12, C_MUTED);
   lv_label_set_long_mode(s_net_status, LV_LABEL_LONG_DOT);
 
-  static const char *const FIELD_NAMES[5] = {"WiFi SSID", "WiFi password", "Bambuddy URL",
-                                             "Bambuddy API key", "Highlight timeout (s)"};
-  const int row_y[5] = {74, 124, 174, 224, 274};
-  for (int i = 0; i < 5; i++) {
-    makeLabel(s_settings, 12, row_y[i], 296, 15, FIELD_NAMES[i], &lv_font_montserrat_12, C_MUTED);
-    lv_obj_t *field = makeBox(s_settings, 10, row_y[i] + 16, 300, 30, 0x2D2D2D, 8, 1, C_BORDER);
+  static const char *const FIELD_NAMES[6] = {"WiFi SSID", "WiFi password", "Bambuddy URL",
+                                             "Bambuddy API key", "Shelf name",
+                                             "Highlight timeout (s)"};
+  const int row_y[6] = {70, 116, 162, 208, 254, 300};
+  for (int i = 0; i < 6; i++) {
+    makeLabel(s_settings, 12, row_y[i], 296, 14, FIELD_NAMES[i], &lv_font_montserrat_12, C_MUTED);
+    lv_obj_t *field = makeBox(s_settings, 10, row_y[i] + 15, 300, 28, 0x2D2D2D, 8, 1, C_BORDER);
     lv_obj_add_flag(field, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(field, fieldClickCb, LV_EVENT_CLICKED, (void *) (intptr_t) i);
-    s_field_lbl[i] = makeLabel(field, 12, 5, 276, 20, "", &lv_font_montserrat_14, C_TEXT);
+    s_field_lbl[i] = makeLabel(field, 12, 4, 276, 20, "", &lv_font_montserrat_14, C_TEXT);
     lv_label_set_long_mode(s_field_lbl[i], LV_LABEL_LONG_DOT);
   }
 
-  lv_obj_t *save = makeBox(s_settings, 10, 332, 300, 38, C_ACCENT_D, 8, 1, C_ACCENT);
+  lv_obj_t *save = makeBox(s_settings, 10, 350, 300, 36, C_ACCENT_D, 8, 1, C_ACCENT);
   lv_obj_add_flag(save, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(save, saveCb, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t *save_lbl = makeLabel(save, 0, 9, 300, 20, "Save & Restart",
+  lv_obj_t *save_lbl = makeLabel(save, 0, 8, 300, 20, "Save & Restart",
                                  &lv_font_montserrat_16, C_TEXT);
   lv_obj_set_style_text_align(save_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
-  s_msg = makeLabel(s_settings, 10, 374, 300, 44, "", &lv_font_montserrat_12, C_MUTED);
+  s_msg = makeLabel(s_settings, 10, 390, 300, 44, "", &lv_font_montserrat_12, C_MUTED);
   lv_label_set_long_mode(s_msg, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_align(s_msg, LV_TEXT_ALIGN_CENTER, 0);
 
@@ -850,11 +876,13 @@ void uiBegin() {
   s_draft[1] = cfg.wifi_password;
   s_draft[2] = cfg.bambuddy_url;
   s_draft[3] = cfg.bambuddy_api_key;
+  s_draft[4] = cfg.shelf_name;
+  s_shelf_setting = cfg.shelf_name;
   uint16_t timeout_s = cfg.highlight_timeout_s;
   if (timeout_s < SHELF_TIMEOUT_MIN_S || timeout_s > SHELF_TIMEOUT_MAX_S) {
     timeout_s = SHELF_TIMEOUT_DEFAULT_S;
   }
-  s_draft[4] = std::to_string(timeout_s);
+  s_draft[5] = std::to_string(timeout_s);
   s_highlight_timeout_ms = static_cast<uint32_t>(timeout_s) * 1000u;
 
   s_root = lv_obj_create(lv_screen_active());
@@ -877,13 +905,7 @@ void uiBegin() {
         lv_indev_t *indev = lv_indev_active();
         if (indev == nullptr) return;
         const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
-        if (dir == LV_DIR_LEFT) {
-          lv_indev_wait_release(indev);
-          switchShelf(1);
-        } else if (dir == LV_DIR_RIGHT) {
-          lv_indev_wait_release(indev);
-          switchShelf(-1);
-        } else if (dir == LV_DIR_BOTTOM) {
+        if (dir == LV_DIR_BOTTOM) {
           lv_indev_wait_release(indev);
           openSettings();
         }
@@ -961,7 +983,6 @@ void uiLoop() {
   }
   if (scan.revision != s_seen_scan_rev) {
     s_seen_scan_rev = scan.revision;
-    if (scan.found && scan.location_id > 0) focusLocation(scan.location_id);
     need_render = true;
   }
   const ShelfStatus st = shelfApiStatus();

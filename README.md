@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>WT32-SC01 Plus portrait shelf-occupancy display for Bambuddy storage locations</strong><br>
-  One shelf per page · swipe left/right to change shelf · spool colour swatches per location · RC522 RFID tag marking &amp; tap-to-assign · WiFi &amp; Bambuddy settings on the touchscreen
+  One display per shelf (configurable shelf name) · spool colour swatches per location · RC522 RFID tag marking &amp; auto-assign to first free slot · WiFi, Bambuddy &amp; display settings on the touchscreen
 </p>
 
 <p align="center">
@@ -27,11 +27,10 @@
 
 | Category | Details |
 | --- | --- |
-| **Shelf display** | One Bambuddy shelf (top-level storage location, e.g. `Billy-01`) per page; each leaf storage location becomes a tile with the colour swatch(es) of its assigned spool(s). Empty locations show a hollow placeholder circle. |
-| **Navigation** | Swipe **left/right** to switch shelves (wraps around); page indicator `1 / N` in the header. |
-| **Header** | Embedded BambuTagger logo, shelf name, occupied/total count and small status icons for **WiFi** and **Bambuddy** (green = connected, amber = reconnecting/stale, red = disconnected). |
-| **Settings** | Swipe **down** on the shelf view to open Settings. Configure WiFi SSID/password, Bambuddy URL, API key and highlight timeout (1–3600 s, default 10 s) with the on-screen keyboard; values are stored in NVS and applied after the automatic restart. Swipe up or **Back** to close. |
-| **RFID scanning** | RC522 reader on the 8-pin I/O connector (SPI). Scan a spool tag: ShelfBuddy looks up the spool in Bambuddy (`GET /api/v1/inventory/spools/by-tag?tag_uid=…`). If the spool has a location, the display switches to its shelf page and highlights the location tile with an accent border for the configured timeout (default 10 s). If the spool has no location yet, all free tiles become tappable: tapping one assigns the spool to that location (`PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}`) and highlights it; the highlight clears automatically after the timeout. |
+| **Shelf display** | **One display per shelf**: configure the shelf name (top-level Bambuddy storage location, e.g. `Billy-01`) and the device shows only that shelf. Each leaf storage location becomes a tile with the colour swatch(es) of its assigned spool(s). Empty locations show a hollow placeholder circle. |
+| **Header** | Embedded BambuTagger logo, configured shelf name, occupied/total count and small status icons for **WiFi** and **Bambuddy** (green = connected, amber = reconnecting/stale, red = disconnected). |
+| **Settings** | Swipe **down** on the shelf view to open Settings. Configure WiFi SSID/password, Bambuddy URL, API key, shelf name and highlight timeout (1–3600 s, default 10 s) with the on-screen keyboard; values are stored in NVS and applied after the automatic restart. Swipe up or **Back** to close. |
+| **RFID scanning** | RC522 reader on the 8-pin I/O connector (SPI). Scan a spool tag: ShelfBuddy looks up the spool in Bambuddy (`GET /api/v1/inventory/spools/by-tag?tag_uid=…`). If the spool has a location on this shelf, the location tile is highlighted with an accent border for the configured timeout (default 10 s). If the spool has no location yet, ShelfBuddy automatically assigns it to the first free storage location of the configured shelf (`PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}`) and highlights the tile. If there is no free slot (or the assignment fails), free tiles can still be tapped manually. |
 | **Data source** | Bambuddy internal inventory API: `GET /api/v1/inventory/locations` and `GET /api/v1/inventory/spools`, polled every 15 s in a background task. API key is sent as `X-API-Key`. |
 | **Networking** | WiFi station with DHCP hostname `bambutagger-shelfbuddy`; mDNS `bambutagger-shelfbuddy.local`; ArduinoOTA with password from `secrets.h`. |
 | **Web UI** | Embedded responsive web interface at `http://bambutagger-shelfbuddy.local/` with overview, shelves, settings, system page and a live display preview. |
@@ -124,7 +123,7 @@ Copy `include/secrets.example.h` to `include/secrets.h` (git-ignored) and fill i
 #define OTA_PASSWORD     "shelfbuddy"
 ```
 
-These are only the initial defaults; WiFi and Bambuddy values can later be changed on the device under **Settings**.
+These are only the initial defaults; WiFi, Bambuddy, shelf name and highlight timeout values can later be changed on the device under **Settings** or in the web UI.
 
 ### 2. Build and flash
 
@@ -137,8 +136,8 @@ With the PlatformIO CLI venv directly: `~/.platformio/penv/Scripts/pio.exe run -
 ### 3. Use the display
 
 - The ShelfBuddy fetches the locations and spools from Bambuddy after WiFi connects.
-- Swipe left/right to change shelves.
-- Hold a spool's RFID tag at the RC522: the shelf with the spool's location is shown and the location tile is highlighted. If the spool has no location, free tiles get a `+` and can be tapped to assign the spool.
+- Swipe down to open **Settings**, set the **Shelf name** (e.g. `Billy-01`; empty = first shelf), then **Save & Restart**.
+- Hold a spool's RFID tag at the RC522: its location tile is highlighted on the configured shelf. If the spool has no location, it is automatically assigned to the first free slot of this shelf.
 - Swipe down to open **Settings**, tap a field to type, then **Save & Restart**.
 - After the restart the device answers at `bambutagger-shelfbuddy.local` (DHCP hostname `bambutagger-shelfbuddy`).
 - Web UI: open `http://bambutagger-shelfbuddy.local/` in a browser.
@@ -150,14 +149,12 @@ With the PlatformIO CLI venv directly: `~/.platformio/penv/Scripts/pio.exe run -
 
 | Gesture / area | Action |
 | --- | --- |
-| Swipe left | Next shelf |
-| Swipe right | Previous shelf |
 | Swipe down (shelf view) | Open Settings |
 | Swipe up or **Back** (Settings) | Close Settings |
-| Tap a settings field | Open on-screen keyboard for WiFi SSID, WiFi password, Bambuddy URL, Bambuddy API key or highlight timeout (seconds, 1–3600) |
+| Tap a settings field | Open on-screen keyboard for WiFi SSID, WiFi password, Bambuddy URL, Bambuddy API key, shelf name or highlight timeout (seconds, 1–3600) |
 | **Save & Restart** | Validate, write settings to NVS, restart the device |
-| Scan a spool tag (RC522) | Look up the spool in Bambuddy; jump to its shelf and highlight its location tile (accent border, clears after the configured timeout) |
-| Tap a free tile after scanning an unassigned spool | Assign the spool to that storage location in Bambuddy (highlight clears after the configured timeout) |
+| Scan a spool tag (RC522) | Look up the spool in Bambuddy; highlight its location tile on the configured shelf (accent border, clears after the configured timeout). If the spool has no location, automatically assign it to the first free slot in the configured shelf |
+| Tap a free tile after a failed/no automatic assignment | Manually assign the spool to that storage location in Bambuddy (highlight clears after the configured timeout) |
 
 The header shows the BambuTagger logo on the left and two small status icons on the right: WiFi and Bambuddy backend. The footer shows the current filled/total count and a short gesture hint; while a scanned spool is active it shows the spool label starting with its brand (brand, material, colour) and the location / assignment prompt instead.
 
@@ -172,18 +169,20 @@ The header shows the BambuTagger logo on the left and two small status icons on 
     │
     ▼  (background task, every 15 s)
  ShelfBuddy (ESP32-S3)
-    ├── Settings (NVS: WiFi SSID/password, Bambuddy URL/API key)
+    ├── Settings (NVS: WiFi SSID/password, Bambuddy URL/API key, shelf name, highlight timeout)
     ├── Shelf model: roots = shelves, leaf locations = tiles, spools grouped by location_id
+    ├── One display per shelf: only the configured top-level shelf is shown
     ├── RC522 RFID on 8-pin I/O connector (SPI2/FSPI)
     ├── Web UI + JSON API (port 80)
     └── LVGL 9.5 UI on LovyanGFX ST7796S (320×480 portrait)
 ```
 
-- Top-level locations (no parent, or parent not present) become pages.
+- Top-level locations (no parent, or parent not present) become shelves.
+- The configured **shelf name** selects exactly one shelf for the display (case-insensitive match against the top-level location name/path; empty = first shelf). If the name is not found, the display shows a hint instead of another shelf.
 - Leaf locations (no children) become tiles; locations with spools assigned directly are also shown (so a shelf with its own spools gets an extra tile).
 - Tiles are placed in a raster according to the `Row R Col C` location names (falls back to a sequential grid for other names).
 - Locations with several spools show up to 8 colour swatches in one tile.
-- RFID tag lookup and location assignment run on the background API task via a command queue; the LVGL loop is never blocked by HTTP requests.
+- RFID tag lookup and location assignment run on the background API task via a command queue; the LVGL loop is never blocked by HTTP requests. Scanned spools without a location are automatically assigned to the first free slot (respecting `max_spools`) of the configured shelf.
 - The UI is rebuilt only when the data, connection state or RFID scan state changes; LVGL buffers live in internal DMA RAM, JSON parsing uses PSRAM.
 
 ---
@@ -217,7 +216,7 @@ docs/screenshots/       Screenshots used in this README
 
 - Bambuddy's internal inventory API is used (`/api/v1/inventory/...`). If your Bambuddy runs in Spoolman mode, the spool endpoints differ; adjust `src/api.cpp`.
 - RC522 supply voltage: the 8-pin I/O connector's pin 1 is **+5 V**. A standard RC522 module is a 3.3 V device — power it from 3.3 V (DEBUG connector pin 2 or a 3.3 V pad) unless your module explicitly supports 5 V input with an onboard regulator. All SPI and RST lines are 3.3 V logic.
-- If a scanned spool has no location in Bambuddy, the display marks free storage locations with a `+`; tapping one sends `PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}` and refreshes the shelf. Scanned tags are looked up by their 4- or 7-byte UID (uppercase hex) via `by-tag`. The highlight timeout is stored in NVS (`timeout_s`) and can be changed in the touchscreen Settings or the web UI.
+- If a scanned spool has no location in Bambuddy, ShelfBuddy automatically assigns it to the first free storage location of the configured shelf (`PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}`) and refreshes the shelf. If the shelf is full or the request fails, free storage locations are marked with a `+` and can be tapped manually. Scanned tags are looked up by their 4- or 7-byte UID (uppercase hex) via `by-tag`. The shelf name (`shelf_name`) and highlight timeout (`timeout_s`) are stored in NVS and can be changed in the touchscreen Settings or the web UI.
 - If display colours look inverted, toggle `cfg.invert` in `src/display.cpp`. If the image or touch is rotated/mirrored on your board revision, adjust `LCD_ROTATION` in `include/config.h` or the `offset_rotation` fields in `src/display.cpp`.
 - The hostname defaults to `bambutagger-shelfbuddy` (`SHELFBUDDY_HOSTNAME` in `include/config.h`).
 

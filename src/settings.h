@@ -8,6 +8,7 @@ struct ShelfSettings {
   std::string wifi_password;
   std::string bambuddy_url;
   std::string bambuddy_api_key;
+  std::string shelf_name;  // top-level Bambuddy location shown on this display
   uint16_t highlight_timeout_s = 10;
 };
 

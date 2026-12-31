@@ -140,6 +140,7 @@ void handleSettingsGet() {
   doc["wifi_password_set"] = !cfg.wifi_password.empty();
   doc["bambuddy_url"] = cfg.bambuddy_url;
   doc["bambuddy_api_key_set"] = !cfg.bambuddy_api_key.empty();
+  doc["shelf_name"] = cfg.shelf_name;
   doc["highlight_timeout_s"] = cfg.highlight_timeout_s;
   sendJsonDoc(200, doc);
 }
@@ -173,6 +174,9 @@ void handleSettingsPost() {
   if (in["bambuddy_api_key"].is<const char *>()) {
     const std::string key = trimText(in["bambuddy_api_key"].as<const char *>());
     if (!key.empty()) next.bambuddy_api_key = key;
+  }
+  if (in["shelf_name"].is<const char *>()) {
+    next.shelf_name = trimText(in["shelf_name"].as<const char *>());
   }
   if (in["highlight_timeout_s"].is<int>()) {
     const int timeout_s = in["highlight_timeout_s"].as<int>();
