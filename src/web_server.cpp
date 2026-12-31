@@ -1,0 +1,259 @@
+#include "web_server.h"
+#include "api.h"
+#include "config.h"
+#include "settings.h"
+#include "web_assets.h"
+
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <WebServer.h>
+#include <WiFi.h>
+#include <esp_system.h>
+
+#include <algorithm>
+#include <cctype>
+#include <string>
+#include <vector>
+
+namespace {
+
+WebServer s_server(80);
+uint32_t s_restart_at = 0;
+
+std::string trimText(const std::string &src) {
+  size_t a = 0, b = src.size();
+  while (a < b && std::isspace(static_cast<unsigned char>(src[a]))) a++;
+  while (b > a && std::isspace(static_cast<unsigned char>(src[b - 1]))) b--;
+  return src.substr(a, b - a);
+}
+
+void sendJsonDoc(int code, const JsonDocument &doc) {
+  String out;
+  serializeJson(doc, out);
+  s_server.send(code, "application/json; charset=utf-8", out);
+}
+
+void sendError(int code, const char *message) {
+  StaticJsonDocument<256> doc;
+  doc["ok"] = false;
+  doc["message"] = message;
+  sendJsonDoc(code, doc);
+}
+
+void handleRoot() {
+  s_server.sendHeader("Cache-Control", "no-store");
+  s_server.send_P(200, "text/html; charset=utf-8", WEB_INDEX_HTML);
+}
+
+void handleStatus() {
+  const ShelfState snap = shelfApiSnapshot();
+  const ShelfStatus st = shelfApiStatus();
+  const ShelfSettings cfg = settingsGet();
+
+  int slot_count = 0, filled = 0;
+  for (const auto &sh : snap.shelves) {
+    for (const auto &slot : sh.slots) {
+      slot_count++;
+      if (!slot.swatches.empty()) filled++;
+    }
+  }
+
+  StaticJsonDocument<1536> doc;
+  doc["version"] = SHELFBUDDY_VERSION;
+  doc["uptime_s"] = (uint32_t) (millis() / 1000);
+  doc["hostname"] = SHELFBUDDY_HOSTNAME;
+  doc["wifi_connected"] = WiFi.status() == WL_CONNECTED;
+  doc["wifi_ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : String("");
+  doc["ip"] = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("");
+  doc["rssi"] = WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0;
+  doc["heap_free"] = ESP.getFreeHeap();
+  doc["psram_free"] = ESP.getFreePsram();
+  doc["shelf_count"] = (int) snap.shelves.size();
+  doc["slot_count"] = slot_count;
+  doc["filled_slots"] = filled;
+  doc["bambuddy_url"] = cfg.bambuddy_url;
+  doc["bambuddy_connected"] = st.ok;
+  doc["bambuddy_loaded"] = st.loaded;
+  doc["buddy_error"] = snap.error;
+  doc["generation"] = st.generation;
+  sendJsonDoc(200, doc);
+}
+
+void handleShelves() {
+  const ShelfState snap = shelfApiSnapshot();
+  DynamicJsonDocument doc(24576);
+  JsonObject root = doc.to<JsonObject>();
+  root["loaded"] = snap.loaded;
+  root["ok"] = snap.ok;
+  root["error"] = snap.error;
+  root["generation"] = snap.generation;
+  JsonArray arr = root.createNestedArray("shelves");
+  for (const auto &sh : snap.shelves) {
+    JsonObject so = arr.createNestedObject();
+    so["id"] = sh.location_id;
+    so["name"] = sh.name;
+    so["path"] = sh.path;
+    JsonArray slots = so.createNestedArray("slots");
+    for (const auto &slot : sh.slots) {
+      JsonObject sl = slots.createNestedObject();
+      sl["id"] = slot.location_id;
+      sl["name"] = slot.name;
+      sl["path"] = slot.path;
+      sl["max_spools"] = slot.max_spools;
+      sl["filled"] = !slot.swatches.empty();
+      JsonArray sw = sl.createNestedArray("swatches");
+      for (const auto &s : slot.swatches) {
+        JsonObject w = sw.createNestedObject();
+        w["spool_id"] = s.spool_id;
+        w["rgb"] = s.rgb;
+        w["material"] = s.material;
+        w["color_name"] = s.color_name;
+        w["brand"] = s.brand;
+      }
+    }
+  }
+  sendJsonDoc(200, doc);
+}
+
+void handleSettingsGet() {
+  const ShelfSettings cfg = settingsGet();
+  StaticJsonDocument<512> doc;
+  doc["wifi_ssid"] = cfg.wifi_ssid;
+  doc["wifi_password_set"] = !cfg.wifi_password.empty();
+  doc["bambuddy_url"] = cfg.bambuddy_url;
+  doc["bambuddy_api_key_set"] = !cfg.bambuddy_api_key.empty();
+  sendJsonDoc(200, doc);
+}
+
+void handleSettingsPost() {
+  if (!s_server.hasArg("plain")) {
+    sendError(400, "JSON body missing");
+    return;
+  }
+  StaticJsonDocument<1024> in;
+  const DeserializationError err = deserializeJson(in, s_server.arg("plain"));
+  if (err || !in.is<JsonObject>()) {
+    sendError(400, "Invalid JSON");
+    return;
+  }
+  const ShelfSettings current = settingsGet();
+  ShelfSettings next = current;
+
+  if (in["wifi_ssid"].is<const char *>()) {
+    next.wifi_ssid = trimText(in["wifi_ssid"].as<const char *>());
+  }
+  if (in["wifi_password"].is<const char *>()) {
+    const std::string pass = in["wifi_password"].as<const char *>();
+    if (!pass.empty()) next.wifi_password = pass;
+  }
+  if (in["bambuddy_url"].is<const char *>()) {
+    std::string url = trimText(in["bambuddy_url"].as<const char *>());
+    while (!url.empty() && url.back() == '/') url.pop_back();
+    next.bambuddy_url = url;
+  }
+  if (in["bambuddy_api_key"].is<const char *>()) {
+    const std::string key = trimText(in["bambuddy_api_key"].as<const char *>());
+    if (!key.empty()) next.bambuddy_api_key = key;
+  }
+
+  if (next.wifi_ssid.empty()) {
+    sendError(400, "WiFi SSID must not be empty");
+    return;
+  }
+  if (!(next.bambuddy_url.rfind("http://", 0) == 0 ||
+        next.bambuddy_url.rfind("https://", 0) == 0)) {
+    sendError(400, "Bambuddy URL must start with http:// or https://");
+    return;
+  }
+  if (next.bambuddy_api_key.empty()) {
+    sendError(400, "Bambuddy API key must not be empty");
+    return;
+  }
+  if (!settingsSave(next)) {
+    sendError(500, "Could not save settings");
+    return;
+  }
+  StaticJsonDocument<256> out;
+  out["ok"] = true;
+  out["message"] = "Saved - restarting...";
+  sendJsonDoc(200, out);
+  s_restart_at = millis() + 1500;
+}
+
+void handleWifiScan() {
+  using ScanEntry = std::pair<std::string, std::pair<int, bool>>;
+  std::vector<ScanEntry> found;
+  const int n = WiFi.scanNetworks();
+  if (n > 0) {
+    for (int i = 0; i < n; i++) {
+      String ssid = WiFi.SSID(i);
+      if (ssid.length() == 0) continue;
+      bool duplicate = false;
+      for (const auto &e : found) {
+        if (e.first == ssid.c_str()) {
+          duplicate = true;
+          break;
+        }
+      }
+      if (!duplicate) {
+        found.push_back({std::string(ssid.c_str()), {WiFi.RSSI(i), WiFi.encryptionType(i) != WIFI_AUTH_OPEN}});
+      }
+    }
+  }
+  WiFi.scanDelete();
+  std::sort(found.begin(), found.end(),
+            [](const ScanEntry &a, const ScanEntry &b) {
+              return a.second.first > b.second.first;
+            });
+
+  DynamicJsonDocument doc(4096);
+  JsonObject root = doc.to<JsonObject>();
+  JsonArray arr = root.createNestedArray("networks");
+  for (const auto &e : found) {
+    JsonObject o = arr.createNestedObject();
+    o["ssid"] = e.first;
+    o["rssi"] = e.second.first;
+    o["secure"] = e.second.second;
+  }
+  sendJsonDoc(200, doc);
+}
+
+void handleReboot() {
+  StaticJsonDocument<256> out;
+  out["ok"] = true;
+  out["message"] = "Restarting...";
+  sendJsonDoc(200, out);
+  s_restart_at = millis() + 1200;
+}
+
+void handleNotFound() {
+  if (s_server.uri().startsWith("/api/")) {
+    sendError(404, "Not found");
+  } else {
+    s_server.send(404, "text/plain; charset=utf-8", "Not found");
+  }
+}
+
+}  // namespace
+
+void webBegin() {
+  s_server.on("/", HTTP_GET, handleRoot);
+  s_server.on("/api/status", HTTP_GET, handleStatus);
+  s_server.on("/api/shelves", HTTP_GET, handleShelves);
+  s_server.on("/api/settings", HTTP_GET, handleSettingsGet);
+  s_server.on("/api/settings", HTTP_POST, handleSettingsPost);
+  s_server.on("/api/wifi/scan", HTTP_POST, handleWifiScan);
+  s_server.on("/api/reboot", HTTP_POST, handleReboot);
+  s_server.onNotFound(handleNotFound);
+  s_server.begin();
+  Serial.println("[web] UI on port 80");
+}
+
+void webLoop() {
+  s_server.handleClient();
+  if (s_restart_at != 0 && (int32_t) (millis() - s_restart_at) >= 0) {
+    s_restart_at = 0;
+    Serial.println("[web] restarting after settings save");
+    esp_restart();
+  }
+}

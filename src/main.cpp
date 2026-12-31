@@ -7,8 +7,10 @@
 #include "api.h"
 #include "config.h"
 #include "display.h"
+#include "rfid.h"
 #include "settings.h"
 #include "ui.h"
+#include "web_server.h"
 
 namespace {
 bool s_ota_started = false;
@@ -33,6 +35,8 @@ void setup() {
   WiFi.begin(cfg.wifi_ssid.c_str(), cfg.wifi_password.c_str());
 
   shelfApiBegin();
+  rfidBegin();
+  webBegin();
   s_last_tick_ms = millis();
 }
 
@@ -66,6 +70,8 @@ void loop() {
   }
 
   if (s_ota_started) ArduinoOTA.handle();
+  webLoop();
+  rfidLoop();
 
   uiLoop();
   lv_timer_handler();

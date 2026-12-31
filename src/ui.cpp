@@ -43,6 +43,19 @@ lv_obj_t *s_icon_wifi = nullptr;
 lv_obj_t *s_icon_buddy = nullptr;
 int s_index = 0;
 uint32_t s_seen_generation = 0xFFFFFFFFu;
+uint32_t s_seen_scan_rev = 0xFFFFFFFFu;
+
+struct SlotCell {
+  int row;
+  int col;
+  SlotCell(int r = 0, int c = 0) : row(r), col(c) {}
+};
+
+struct GridLayout {
+  int cols = 1;
+  int rows = 1;
+  std::vector<SlotCell> cells;
+};
 
 // ---- Settings page widgets --------------------------------------------------
 lv_obj_t *s_settings = nullptr;
@@ -127,6 +140,71 @@ std::string compactName(const std::string &name) {
     return std::string(b);
   }
   return name;
+}
+
+bool parseRowCol(const std::string &name, int &row, int &col) {
+  int r = 0, c = 0;
+  if (sscanf(name.c_str(), "Row %d Col %d", &r, &c) == 2 && r > 0 && c > 0) {
+    row = r - 1;
+    col = c - 1;
+    return true;
+  }
+  return false;
+}
+
+GridLayout layoutSlots(const std::vector<ShelfSlot> &slots) {
+  GridLayout g;
+  const int n = (int) slots.size();
+  g.cells.resize(n);
+  if (n == 0) return g;
+
+  bool all_positioned = true;
+  int max_row = 0, max_col = 0;
+  for (int i = 0; i < n; i++) {
+    int r = 0, c = 0;
+    if (!parseRowCol(slots[i].name, r, c)) {
+      all_positioned = false;
+      break;
+    }
+    g.cells[i] = SlotCell(r, c);
+    if (r + 1 > max_row) max_row = r + 1;
+    if (c + 1 > max_col) max_col = c + 1;
+  }
+  if (all_positioned && max_row > 0 && max_col > 0) {
+    g.rows = max_row;
+    g.cols = max_col;
+    return g;
+  }
+
+  // Fallback: sequential grid for shelves without "Row R Col C" names.
+  int cols = 1;
+  while (cols < 5 && cols * cols < n) cols++;
+  const int rows = (n + cols - 1) / cols;
+  g.cols = cols;
+  g.rows = rows;
+  for (int i = 0; i < n; i++) g.cells[i] = SlotCell(i / cols, i % cols);
+  return g;
+}
+
+std::string findSlotDisplayName(const ShelfState &snap, int location_id) {
+  for (const auto &sh : snap.shelves) {
+    for (const auto &slot : sh.slots) {
+      if (slot.location_id == location_id) return compactName(slot.name);
+    }
+  }
+  return "Location #" + std::to_string(location_id);
+}
+
+void focusLocation(int location_id) {
+  ShelfState snap = shelfApiSnapshot();
+  for (int si = 0; si < (int) snap.shelves.size(); si++) {
+    for (const auto &slot : snap.shelves[si].slots) {
+      if (slot.location_id == location_id) {
+        s_index = si;
+        return;
+      }
+    }
+  }
 }
 
 std::string trimCopy(const std::string &src) {
@@ -223,6 +301,12 @@ void switchShelf(int delta) {
   renderShelf();
 }
 
+void slotClickCb(lv_event_t *e) {
+  const int location_id = (int) (intptr_t) lv_event_get_user_data(e);
+  if (location_id <= 0) return;
+  shelfApiAssignLocation(location_id);
+}
+
 void renderShelf() {
   ShelfState snap = shelfApiSnapshot();
   lv_obj_clean(s_grid);
@@ -264,11 +348,52 @@ void renderShelf() {
   for (const auto &slot : sh.slots) {
     if (!slot.swatches.empty()) filled++;
   }
-  char sub_buf[64];
-  snprintf(sub_buf, sizeof(sub_buf), "%d / %d filled", filled, (int) sh.slots.size());
+
+  const ShelfScanState scan = shelfApiScanState();
+  const bool pending = scan.found && scan.location_id <= 0;
+  int highlight_id = 0;
+  if (scan.found) {
+    if (scan.location_id > 0)
+      highlight_id = scan.location_id;
+    else if (scan.assigning)
+      highlight_id = scan.pending_location_id;
+  }
+
+  char sub_buf[96];
+  if (scan.has_tag) {
+    if (scan.found) {
+      std::string label = scan.material;
+      if (!scan.color_name.empty()) {
+        if (!label.empty()) label += " ";
+        label += scan.color_name;
+      }
+      if (label.empty()) label = "Spool #" + std::to_string(scan.spool_id);
+      if (scan.assigning) {
+        snprintf(sub_buf, sizeof(sub_buf), "%s -> saving...", label.c_str());
+      } else if (scan.location_id > 0) {
+        snprintf(sub_buf, sizeof(sub_buf), "%s -> %s", label.c_str(),
+                 findSlotDisplayName(snap, scan.location_id).c_str());
+      } else if (!scan.error.empty()) {
+        snprintf(sub_buf, sizeof(sub_buf), "%s - assign failed", label.c_str());
+      } else {
+        snprintf(sub_buf, sizeof(sub_buf), "%s - tap free slot", label.c_str());
+      }
+    } else if (!scan.error.empty()) {
+      snprintf(sub_buf, sizeof(sub_buf), "Lookup failed");
+    } else {
+      snprintf(sub_buf, sizeof(sub_buf), "Unknown tag %.16s", scan.tag_uid.c_str());
+    }
+  } else {
+    snprintf(sub_buf, sizeof(sub_buf), "%d / %d filled", filled, (int) sh.slots.size());
+  }
   lv_label_set_text(s_sub, sub_buf);
-  lv_label_set_text(s_hint, n <= 1 ? "Swipe down: Settings"
-                                   : "Swipe down: Settings  ·  Swipe left/right: Shelf");
+  if (pending && !scan.assigning)
+    lv_label_set_text(s_hint, "Tap a free slot to assign the spool");
+  else if (scan.assigning)
+    lv_label_set_text(s_hint, "Saving location...");
+  else
+    lv_label_set_text(s_hint, n <= 1 ? "Swipe down: Settings"
+                                     : "Swipe down: Settings  ·  Swipe left/right: Shelf");
 
   const int m = (int) sh.slots.size();
   if (m == 0) {
@@ -277,30 +402,47 @@ void renderShelf() {
   }
 
   constexpr int GAP = 6;
-  int cols = 1;
-  while (cols < 5 && cols * cols < m) cols++;
-  int rows = (m + cols - 1) / cols;
+  const GridLayout layout = layoutSlots(sh.slots);
+  const int cols = layout.cols;
+  const int rows = layout.rows;
   const int avail_w = 300;
   const int avail_h = 341;
   const int tile_w = (avail_w - GAP * (cols - 1)) / cols;
   const int tile_h = (avail_h - GAP * (rows - 1)) / rows;
   if (tile_w <= 0 || tile_h <= 0) return;
 
-  for (int i = 0; i < m && i < cols * rows; i++) {
+  for (int i = 0; i < m && i < (int) layout.cells.size(); i++) {
     const ShelfSlot &slot = sh.slots[i];
-    const int col = i % cols;
-    const int row = i / cols;
-    const int tx = col * (tile_w + GAP);
-    const int ty = row * (tile_h + GAP);
+    const SlotCell cell = layout.cells[i];
+    const int tx = cell.col * (tile_w + GAP);
+    const int ty = cell.row * (tile_h + GAP);
     const bool occupied = !slot.swatches.empty();
+    const bool highlighted = highlight_id > 0 && slot.location_id == highlight_id;
+    const bool assignable = pending && !scan.assigning && !occupied;
 
-    lv_obj_t *tile = makeBox(s_grid, tx, ty, tile_w, tile_h,
-                             occupied ? C_CARD : C_CARD_EMPTY, 10, 1,
-                             occupied ? 0x404040 : 0x303030);
+    uint32_t tile_bg = occupied ? C_CARD : C_CARD_EMPTY;
+    uint32_t tile_border = occupied ? 0x404040 : 0x303030;
+    int tile_border_w = 1;
+    if (assignable) tile_border = C_ACCENT_D;
+    if (highlighted) {
+      tile_bg = 0x1E3A32;
+      tile_border = C_ACCENT;
+      tile_border_w = 3;
+    }
+
+    lv_obj_t *tile = makeBox(s_grid, tx, ty, tile_w, tile_h, tile_bg, 10,
+                             tile_border_w, tile_border);
+    if (assignable) {
+      lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_add_event_cb(tile, slotClickCb, LV_EVENT_CLICKED,
+                          (void *) (intptr_t) slot.location_id);
+      lv_obj_set_style_bg_color(tile, lv_color_hex(0x2A443B), LV_STATE_PRESSED);
+    }
 
     const std::string label = compactName(slot.name);
+    const uint32_t label_col = highlighted ? C_TEXT : (occupied ? 0xC8C8C8 : C_DIM);
     lv_obj_t *lbl = makeLabel(tile, 2, 4, tile_w - 4, 15, label.c_str(),
-                              &lv_font_montserrat_12, occupied ? 0xC8C8C8 : C_DIM);
+                              &lv_font_montserrat_12, label_col);
     lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
 
@@ -324,7 +466,14 @@ void renderShelf() {
     const int oy = area_top + (area_h - grid_h) / 2;
 
     if (!occupied) {
-      makeBox(tile, ox, oy, mini, mini, 0x1A1A1A, LV_RADIUS_CIRCLE, 2, 0x3D3D3D);
+      const uint32_t ring = assignable ? C_ACCENT : 0x3D3D3D;
+      const uint32_t fill = assignable ? 0x162A22 : 0x1A1A1A;
+      makeBox(tile, ox, oy, mini, mini, fill, LV_RADIUS_CIRCLE, 2, ring);
+      if (assignable && mini >= 24) {
+        lv_obj_t *plus = makeLabel(tile, ox, oy + (mini - 18) / 2, mini, 18, "+",
+                                   &lv_font_montserrat_16, C_ACCENT);
+        lv_obj_set_style_text_align(plus, LV_TEXT_ALIGN_CENTER, 0);
+      }
       continue;
     }
     for (int k = 0; k < shown; k++) {
@@ -754,6 +903,7 @@ void uiBegin() {
 
   renderShelf();
   s_seen_generation = shelfApiGeneration();
+  s_seen_scan_rev = shelfApiScanState().revision;
 }
 
 void uiLoop() {
@@ -773,9 +923,17 @@ void uiLoop() {
     esp_restart();
   }
 
+  bool need_render = false;
+  const ShelfScanState scan = shelfApiScanState();
+  if (scan.revision != s_seen_scan_rev) {
+    s_seen_scan_rev = scan.revision;
+    if (scan.found && scan.location_id > 0) focusLocation(scan.location_id);
+    need_render = true;
+  }
   const ShelfStatus st = shelfApiStatus();
   if (st.generation != s_seen_generation) {
     s_seen_generation = st.generation;
-    renderShelf();
+    need_render = true;
   }
+  if (need_render) renderShelf();
 }

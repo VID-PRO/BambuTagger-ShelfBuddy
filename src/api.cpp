@@ -8,12 +8,14 @@
 #include <ArduinoJson.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <utility>
 
@@ -46,12 +48,22 @@ struct SpoolRec {
   std::string brand;
 };
 
+enum class ApiCmdType : uint8_t { ScanTag, AssignLocation };
+
+struct ApiCommand {
+  ApiCmdType type = ApiCmdType::ScanTag;
+  char uid[40] = {0};
+  int location_id = 0;
+};
+
 SemaphoreHandle_t s_mutex = nullptr;
+QueueHandle_t s_cmd_queue = nullptr;
 std::vector<ShelfPage> s_shelves;
 bool s_loaded = false;
 bool s_ok = false;
 std::string s_error;
 uint32_t s_generation = 0;
+ShelfScanState s_scan;
 
 static bool swatchesEqual(const std::vector<ShelfSwatch> &a, const std::vector<ShelfSwatch> &b) {
   if (a.size() != b.size()) return false;
@@ -134,10 +146,16 @@ static uint32_t parseHexColor(const std::string &raw) {
   return value;
 }
 
-static bool httpGet(const std::string &path, std::string &out, std::string &error) {
-  const ShelfSettings cfg = settingsGet();
+static std::string buddyBaseUrl(const ShelfSettings &cfg) {
   std::string base = cfg.bambuddy_url;
   while (!base.empty() && base.back() == '/') base.pop_back();
+  return base;
+}
+
+static bool httpGet(const std::string &path, std::string &out, std::string &error,
+                    int *status_out = nullptr) {
+  const ShelfSettings cfg = settingsGet();
+  const std::string base = buddyBaseUrl(cfg);
   HTTPClient http;
   const String url = String((base + path).c_str());
   http.setTimeout(8000);
@@ -151,6 +169,37 @@ static bool httpGet(const std::string &path, std::string &out, std::string &erro
     http.addHeader("X-API-Key", String(cfg.bambuddy_api_key.c_str()));
   }
   const int code = http.GET();
+  if (status_out != nullptr) *status_out = code;
+  if (code != HTTP_CODE_OK) {
+    error = "HTTP " + std::to_string(code) + " " + path;
+    http.end();
+    return false;
+  }
+  const String body = http.getString();
+  out.assign(body.c_str(), body.length());
+  http.end();
+  return true;
+}
+
+static bool httpPatch(const std::string &path, const std::string &payload,
+                      std::string &out, std::string &error, int *status_out = nullptr) {
+  const ShelfSettings cfg = settingsGet();
+  const std::string base = buddyBaseUrl(cfg);
+  HTTPClient http;
+  const String url = String((base + path).c_str());
+  http.setTimeout(8000);
+  http.setReuse(false);
+  if (!http.begin(url)) {
+    error = "HTTP begin failed";
+    return false;
+  }
+  http.addHeader("Accept", "application/json");
+  http.addHeader("Content-Type", "application/json");
+  if (!cfg.bambuddy_api_key.empty()) {
+    http.addHeader("X-API-Key", String(cfg.bambuddy_api_key.c_str()));
+  }
+  const int code = http.PATCH(String(payload.c_str()));
+  if (status_out != nullptr) *status_out = code;
   if (code != HTTP_CODE_OK) {
     error = "HTTP " + std::to_string(code) + " " + path;
     http.end();
@@ -292,6 +341,120 @@ static void buildShelves(const std::vector<LocationRec> &locations,
   out = std::move(shelves);
 }
 
+static void publishScanState(const ShelfScanState &next) {
+  if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
+  ShelfScanState copy = next;
+  copy.revision = s_scan.revision + 1;
+  s_scan = std::move(copy);
+  if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
+}
+
+static void handleTagScan(const std::string &uid) {
+  ShelfScanState st;
+  st.tag_uid = uid;
+  st.has_tag = true;
+  st.rgb = 0x808080;
+
+  std::string body, error;
+  int status = 0;
+  const std::string path = "/api/v1/inventory/spools/by-tag?tag_uid=" + uid;
+  const bool ok = httpGet(path, body, error, &status);
+
+  if (ok) {
+    ArduinoJson::BasicJsonDocument<PsramAllocator> doc(12288);
+    const DeserializationError jerr = deserializeJson(doc, body.c_str());
+    if (jerr || !doc.is<JsonObject>()) {
+      st.found = false;
+      st.error = "lookup JSON error";
+      st.message = "Lookup failed";
+    } else {
+      JsonObject obj = doc.as<JsonObject>();
+      st.spool_id = obj["id"] | 0;
+      st.location_id = obj["location_id"] | 0;
+      std::string color;
+      if (obj["rgba"].is<const char *>()) color = obj["rgba"].as<const char *>();
+      if (color.empty() && obj["color_hex"].is<const char *>())
+        color = obj["color_hex"].as<const char *>();
+      st.rgb = parseHexColor(color);
+      st.material = obj["material"] | "";
+      st.color_name = obj["color_name"] | "";
+      st.brand = obj["brand"] | "";
+      if (st.spool_id > 0) {
+        st.found = true;
+        st.message = st.location_id > 0 ? "Spool located" : "No location - tap free slot";
+      } else {
+        st.found = false;
+        st.error = "invalid spool";
+        st.message = "Lookup failed";
+      }
+    }
+  } else if (status == HTTP_CODE_NOT_FOUND) {
+    st.found = false;
+    st.message = "Unknown tag";
+  } else {
+    st.found = false;
+    st.error = error.empty() ? "lookup failed" : error;
+    st.message = "Lookup failed";
+  }
+
+  Serial.printf("[rfid] tag %s -> found=%d spool=%d location=%d%s%s\n",
+                uid.c_str(), st.found ? 1 : 0, st.spool_id, st.location_id,
+                st.error.empty() ? "" : " error=", st.error.c_str());
+  publishScanState(st);
+}
+
+static void handleAssignLocation(int location_id) {
+  int spool_id = 0;
+  if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
+  if (s_scan.found && s_scan.spool_id > 0 && s_scan.location_id <= 0)
+    spool_id = s_scan.spool_id;
+  if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
+
+  if (spool_id <= 0) {
+    if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
+    s_scan.assigning = false;
+    s_scan.pending_location_id = 0;
+    s_scan.message = "No scanned spool";
+    s_scan.revision++;
+    if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
+    return;
+  }
+
+  const std::string path = "/api/v1/inventory/spools/" + std::to_string(spool_id);
+  const std::string payload = "{\"location_id\":" + std::to_string(location_id) + "}";
+  std::string resp, error;
+  int status = 0;
+  const bool ok = httpPatch(path, payload, resp, error, &status);
+  Serial.printf("[rfid] assign spool %d -> location %d: %s%s\n", spool_id, location_id,
+                ok ? "OK" : "FAILED", ok ? "" : (" " + error).c_str());
+
+  if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
+  // Only update if the same spool is still the active scan result.
+  if (s_scan.spool_id == spool_id) {
+    s_scan.assigning = false;
+    s_scan.pending_location_id = 0;
+    if (ok) {
+      s_scan.location_id = location_id;
+      s_scan.assigned = true;
+      s_scan.message = "Location assigned";
+      s_scan.error.clear();
+    } else {
+      s_scan.message = "Assign failed";
+      s_scan.error = error.empty() ? "assign failed" : error;
+    }
+    s_scan.revision++;
+  }
+  if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
+}
+
+static void processCommand(const ApiCommand &cmd) {
+  if (cmd.type == ApiCmdType::ScanTag) {
+    handleTagScan(std::string(cmd.uid));
+  } else if (cmd.type == ApiCmdType::AssignLocation) {
+    handleAssignLocation(cmd.location_id);
+  }
+}
+
 static bool refresh() {
   std::string loc_body, spool_body, error;
   if (!httpGet("/api/v1/inventory/locations", loc_body, error)) {
@@ -339,12 +502,32 @@ static bool refresh() {
 
 static void shelfTask(void *param) {
   (void) param;
+  TickType_t next_refresh = xTaskGetTickCount();
   for (;;) {
-    bool ok = false;
-    if (WiFi.status() == WL_CONNECTED) {
-      ok = refresh();
+    const TickType_t now = xTaskGetTickCount();
+    TickType_t wait = 0;
+    if ((int32_t) (next_refresh - now) > 0) wait = next_refresh - now;
+
+    ApiCommand cmd;
+    const bool got_cmd =
+        s_cmd_queue != nullptr && xQueueReceive(s_cmd_queue, &cmd, wait) == pdTRUE;
+    if (got_cmd) {
+      processCommand(cmd);
+      while (s_cmd_queue != nullptr && xQueueReceive(s_cmd_queue, &cmd, 0) == pdTRUE)
+        processCommand(cmd);
+      // Refresh right away so the display/locations reflect scanned/assigned data.
+      if (WiFi.status() == WL_CONNECTED) refresh();
+      next_refresh = xTaskGetTickCount() + pdMS_TO_TICKS(SHELF_REFRESH_INTERVAL_MS);
+      continue;
     }
-    vTaskDelay(pdMS_TO_TICKS(ok ? SHELF_REFRESH_INTERVAL_MS : SHELF_RETRY_INTERVAL_MS));
+
+    if (WiFi.status() == WL_CONNECTED) {
+      const bool ok = refresh();
+      next_refresh = xTaskGetTickCount() +
+                     pdMS_TO_TICKS(ok ? SHELF_REFRESH_INTERVAL_MS : SHELF_RETRY_INTERVAL_MS);
+    } else {
+      next_refresh = xTaskGetTickCount() + pdMS_TO_TICKS(SHELF_RETRY_INTERVAL_MS);
+    }
   }
 }
 
@@ -352,6 +535,7 @@ static void shelfTask(void *param) {
 
 void shelfApiBegin() {
   if (s_mutex == nullptr) s_mutex = xSemaphoreCreateMutex();
+  if (s_cmd_queue == nullptr) s_cmd_queue = xQueueCreate(8, sizeof(ApiCommand));
   const BaseType_t ok = xTaskCreatePinnedToCore(shelfTask, "shelf_fetch", 12288, nullptr, 1, nullptr, 0);
   if (ok != pdPASS) Serial.println("[api] could not start shelf fetch task");
 }
@@ -386,4 +570,54 @@ uint32_t shelfApiGeneration() {
   const uint32_t gen = s_generation;
   xSemaphoreGive(s_mutex);
   return gen;
+}
+
+void shelfApiScanTag(const std::string &uid) {
+  if (s_cmd_queue == nullptr || uid.empty()) return;
+  ApiCommand cmd;
+  cmd.type = ApiCmdType::ScanTag;
+  const size_t n = std::min(uid.size(), sizeof(cmd.uid) - 1);
+  memcpy(cmd.uid, uid.data(), n);
+  cmd.uid[n] = 0;
+  if (xQueueSend(s_cmd_queue, &cmd, 0) != pdTRUE) {
+    Serial.println("[rfid] lookup queue full, scan dropped");
+  }
+}
+
+bool shelfApiAssignLocation(int location_id) {
+  if (location_id <= 0 || s_cmd_queue == nullptr) return false;
+  bool accepted = false;
+  if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
+  if (s_scan.found && s_scan.spool_id > 0 && s_scan.location_id <= 0 && !s_scan.assigning) {
+    s_scan.assigning = true;
+    s_scan.pending_location_id = location_id;
+    s_scan.assigned = false;
+    s_scan.message = "Assigning...";
+    s_scan.revision++;
+    accepted = true;
+  }
+  if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
+  if (!accepted) return false;
+
+  ApiCommand cmd;
+  cmd.type = ApiCmdType::AssignLocation;
+  cmd.location_id = location_id;
+  if (xQueueSend(s_cmd_queue, &cmd, 0) != pdTRUE) {
+    if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
+    s_scan.assigning = false;
+    s_scan.pending_location_id = 0;
+    s_scan.message = "Queue full";
+    s_scan.revision++;
+    if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
+    return false;
+  }
+  return true;
+}
+
+ShelfScanState shelfApiScanState() {
+  ShelfScanState state;
+  if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
+  state = s_scan;
+  if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
+  return state;
 }

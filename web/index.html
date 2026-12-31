@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101010">
+<title>BambuTagger-ShelfBuddy</title>
+<style>
+:root{
+  --bg:#101010; --bg-deep:#0b0c0c; --panel:#161818; --panel-2:#1b1e1d; --panel-3:#202524;
+  --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.15);
+  --text:#f5f5f5; --text-soft:#c7d1cd; --muted:#8c9a95; --muted-2:#69756f;
+  --accent:#2bd1a7; --accent-strong:#46e3bd; --accent-ink:#071c17;
+  --accent-soft:rgba(43,209,167,.11); --accent-line:rgba(43,209,167,.42);
+  --warning:#f5b955; --danger:#ff6b7a; --success:#2bd1a7;
+  --radius-xl:30px; --radius-lg:22px; --radius-md:16px; --radius-sm:12px;
+  --font:'Poppins','Segoe UI',system-ui,-apple-system,sans-serif;
+  --mono:ui-monospace,'Cascadia Code','SFMono-Regular',Consolas,monospace;
+  --sidebar-w:252px; --preview-w:364px; --shadow-card:0 22px 54px rgba(0,0,0,.28);
+}
+*,*::before,*::after{box-sizing:border-box}
+html{color-scheme:dark;scroll-behavior:smooth}
+body{
+  margin:0;min-height:100vh;font-family:var(--font);font-size:14px;line-height:1.5;color:var(--text);
+  background:radial-gradient(900px 520px at 82% -8%,rgba(43,209,167,.08),transparent 62%),
+             radial-gradient(700px 420px at 8% 108%,rgba(43,209,167,.045),transparent 60%),var(--bg);
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+::selection{background:rgba(43,209,167,.3)}
+a{color:inherit}
+button,input,select,textarea{font-family:inherit}
+h1,h2,h3,h4,p{margin:0}
+code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);padding:1px 6px;border-radius:6px;color:#d9e6e1}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:999px;border:3px solid transparent;background-clip:content-box}
+.hidden{display:none!important}
+
+/* App shell */
+.app{display:flex;min-height:100vh}
+.sidebar{
+  width:var(--sidebar-w);flex-shrink:0;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;
+  padding:26px 18px 20px;border-right:1px solid var(--line);background:rgba(12,14,14,.72);backdrop-filter:blur(18px);z-index:20;
+}
+.brand{display:inline-flex;align-items:center;gap:11px;text-decoration:none;padding:2px 8px}
+.brand-logo{width:38px;height:38px;object-fit:contain;flex-shrink:0;display:block;filter:drop-shadow(0 6px 16px rgba(43,209,167,.22))}
+.brand-copy{display:flex;flex-direction:column;line-height:1.05}
+.brand-name{font-size:16.5px;font-weight:600;letter-spacing:-.015em;color:var(--text)}
+.brand-sub{margin-top:5px;font-size:9.5px;font-weight:700;letter-spacing:.24em;color:var(--accent)}
+.nav{display:flex;flex-direction:column;gap:5px;margin-top:38px}
+.nav-item{
+  display:flex;align-items:center;gap:12px;padding:11px 16px;border-radius:999px;color:var(--muted);text-decoration:none;
+  font-size:13.5px;font-weight:500;transition:background .18s ease,color .18s ease;cursor:pointer;
+}
+.nav-item svg{flex-shrink:0}
+.nav-item:hover{color:var(--text);background:rgba(255,255,255,.05)}
+.nav-item.is-active{background:var(--accent);color:var(--accent-ink);font-weight:600;box-shadow:0 10px 26px rgba(43,209,167,.22)}
+.sidebar-foot{margin-top:auto;display:flex;flex-direction:column;gap:12px}
+.device-card{display:flex;flex-direction:column;gap:7px;padding:14px;border-radius:18px;background:var(--panel);border:1px solid var(--line);font-size:12.5px}
+.device-card-top{display:flex;align-items:center;gap:8px}
+.conn-dot{width:8px;height:8px;border-radius:50%;background:var(--muted-2);flex-shrink:0}
+.conn-dot.is-on{background:var(--accent);box-shadow:0 0 0 4px rgba(43,209,167,.16)}
+.conn-dot.is-off{background:var(--danger);box-shadow:0 0 0 4px rgba(255,107,122,.16)}
+.conn-dot.is-warn{background:var(--warning);box-shadow:0 0 0 4px rgba(245,185,85,.16)}
+.device-card-title{font-weight:600;font-size:13px}
+.device-card-sub{color:var(--muted);font-size:11.5px;overflow-wrap:anywhere}
+.sidebar-credit{text-align:center;font-size:11px;color:var(--muted-2)}
+.sidebar-credit a{color:var(--muted);text-decoration:none}
+.sidebar-credit a:hover{color:var(--accent)}
+
+.main-col{flex:1;min-width:0;display:flex;flex-direction:column}
+.mobile-bar,.mobile-nav{display:none}
+.content-wrap{width:100%;max-width:1460px;margin:0 auto;padding:30px 32px 22px;display:flex;align-items:flex-start;gap:26px;flex:1}
+.content{flex:1;min-width:0;display:flex;flex-direction:column;gap:22px}
+.preview-col{width:var(--preview-w);flex-shrink:0}
+.preview-sticky{position:sticky;top:22px;display:flex;flex-direction:column;gap:16px}
+.site-footer{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 10px;padding:16px 24px 22px;font-size:11.5px;color:var(--muted-2)}
+.site-footer a{color:var(--muted);text-decoration:none}.site-footer a:hover{color:var(--accent)}
+.footer-sep{opacity:.5}
+
+/* Pages & typography */
+.page{display:flex;flex-direction:column;gap:22px;animation:pageIn .28s ease both}
+@keyframes pageIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.page-header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;padding:8px 2px 4px}
+.page-header-copy{max-width:780px}
+.eyebrow{font-size:11px;font-weight:700;letter-spacing:.17em;text-transform:uppercase;color:var(--accent)}
+.page-title{margin-top:12px;font-size:clamp(30px,3.1vw,44px);line-height:1.08;font-weight:600;letter-spacing:-.025em;color:var(--text)}
+.page-title .accent{color:var(--accent)}
+.page-lead{margin-top:14px;max-width:680px;color:var(--text-soft);font-size:14.5px;line-height:1.65}
+.muted{color:var(--muted)}.mono{font-family:var(--mono);font-size:12px;letter-spacing:-.01em}
+.small{font-size:12px}.inline-flex{display:inline-flex;align-items:center;gap:8px}.gap-sm{gap:10px}
+
+/* Cards */
+.card{
+  position:relative;padding:24px 26px;border-radius:var(--radius-lg);
+  background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,0) 140px),var(--panel);
+  border:1px solid var(--line);box-shadow:var(--shadow-card);min-width:0;
+}
+.card.hero{background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,0) 180px),linear-gradient(135deg,rgba(43,209,167,.055),rgba(22,24,24,.96) 42%),var(--panel)}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px}
+.card-title{margin-top:6px;font-size:18px;font-weight:600;letter-spacing:-.015em}
+.card-sub{margin-top:6px;max-width:640px;color:var(--muted);font-size:12.5px;line-height:1.6}
+.card-action{flex-shrink:0}
+.card-text{color:var(--text-soft);font-size:13.5px;line-height:1.65}
+.two-col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:start}
+.stack-col{display:flex;flex-direction:column;gap:22px;min-width:0}
+.hero-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.hero-title{margin-top:6px;font-size:23px;font-weight:600;letter-spacing:-.02em}
+.hero-meta{margin-top:5px;color:var(--muted);font-size:12.5px}
+.hero-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:18px}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 30px;margin-top:16px}
+.fact{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:11px 0;border-top:1px solid var(--line);min-width:0}
+.fact .k{color:var(--muted);font-size:12.5px;flex-shrink:0}
+.fact .v{font-size:13px;font-weight:600;text-align:right;min-width:0;overflow-wrap:anywhere}
+.fact.full{grid-column:1/-1}
+.kv-table{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 30px}
+.kv-row{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:12px 0;border-top:1px solid var(--line);min-width:0}
+.kv-row.full{grid-column:1/-1}
+.kv-row .k{color:var(--muted);font-size:12.5px;flex-shrink:0}
+.kv-row .v{font-size:13px;font-weight:600;text-align:right;min-width:0;overflow-wrap:anywhere}
+.state{font-weight:600}.state.ok{color:var(--accent)}.state.warn{color:var(--warning)}.state.err{color:#ff9ba6}.state.busy{color:var(--warning)}
+
+/* Stats */
+.stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.stat-tile{padding:16px 18px;border-radius:var(--radius-md);background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.01)),var(--panel);border:1px solid var(--line);min-width:0;box-shadow:var(--shadow-card)}
+.stat-label{font-size:10px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;color:var(--muted-2)}
+.stat-value{margin-top:5px;font-size:27px;font-weight:600;line-height:1.12;letter-spacing:-.02em;color:var(--accent);overflow-wrap:anywhere}
+.stat-value.neutral{color:var(--text)}
+.stat-sub{margin-top:4px;font-size:11.5px;color:var(--muted)}
+
+/* Buttons */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;padding:0 20px;border-radius:999px;
+  border:1px solid transparent;font-size:13.5px;font-weight:600;line-height:1;color:var(--text);background:transparent;cursor:pointer;
+  text-decoration:none;white-space:nowrap;transition:background .18s ease,border-color .18s ease,box-shadow .18s ease,color .18s ease;
+}
+.btn svg{flex-shrink:0}
+.btn-sm{height:34px;padding:0 14px;font-size:12px;gap:6px}
+.btn-primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);box-shadow:0 8px 24px rgba(43,209,167,.2)}
+.btn-primary:hover:not(:disabled){background:var(--accent-strong);border-color:var(--accent-strong)}
+.btn-ghost{border-color:var(--line-strong);color:var(--text)}
+.btn-ghost:hover:not(:disabled){background:rgba(255,255,255,.06)}
+.btn-outline{border-color:rgba(43,209,167,.42);color:var(--text)}
+.btn-outline:hover:not(:disabled){background:var(--accent-soft);border-color:var(--accent)}
+.btn-danger-ghost{background:rgba(255,107,122,.08);border-color:rgba(255,107,122,.3);color:#ff9ba6}
+.btn-danger-ghost:hover:not(:disabled){background:rgba(255,107,122,.16)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btnrow{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px}
+
+/* Badges */
+.badge{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;border:1px solid var(--line-strong);font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap;line-height:1.25;color:var(--text-soft);background:rgba(255,255,255,.03)}
+.badge-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+.badge-accent{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}
+.badge-warning{color:var(--warning);border-color:rgba(245,185,85,.35);background:rgba(245,185,85,.1)}
+.badge-danger{color:#ff9ba6;border-color:rgba(255,107,122,.35);background:rgba(255,107,122,.1)}
+.badge-muted{color:var(--muted);border-color:var(--line)}
+
+/* Forms */
+.field{display:flex;flex-direction:column;gap:6px;min-width:0;margin-bottom:14px}
+.field:last-child{margin-bottom:0}
+.field-label{display:block;font-size:12px;font-weight:500;color:var(--text-soft);margin:0}
+.field-hint{margin:0;font-size:11.5px;line-height:1.55;color:var(--muted)}
+.input{
+  width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:#0d100f;color:var(--text);
+  font-size:13.5px;outline:none;transition:border-color .18s ease,box-shadow .18s ease;min-width:0;
+}
+.input::placeholder{color:var(--muted-2)}
+.input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(43,209,167,.14)}
+.inline-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.inline-row .input{flex:1 1 180px}
+.scan-list{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:190px;overflow:auto}
+.scan-item{background:var(--panel-2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 11px;text-align:left;cursor:pointer;font-size:12.5px;display:flex;justify-content:space-between;gap:10px}
+.scan-item:hover{border-color:var(--accent)}
+.savebar{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.savebar .msg{font-size:12.5px;color:var(--muted);flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+.savebar .msg.err{color:#ff9ba6}.savebar .msg.ok{color:var(--accent)}
+.hint-box{margin-top:14px;padding:11px 13px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid var(--line);font-size:12px;line-height:1.6;color:var(--muted)}
+.hint-box b{color:var(--text-soft);font-weight:600}
+
+/* Shelves grid */
+.tabs{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}
+.tab{border:1px solid var(--line);background:var(--panel-2);color:var(--muted);padding:7px 14px;border-radius:999px;cursor:pointer;font-size:12.5px;font-weight:500}
+.tab.active{border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft)}
+.tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:minmax(104px,1fr);gap:10px}
+.tile{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px 6px;text-align:center;min-height:104px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px}
+.tile.occupied{background:var(--panel-3);border-color:var(--line-strong)}
+.tile .lbl{color:var(--muted);font-size:11px;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile.occupied .lbl{color:var(--text-soft)}
+.swatches{display:flex;flex-wrap:wrap;gap:5px;align-items:center;justify-content:center;flex:1;align-content:center}
+.sw{width:42px;height:42px;border-radius:50%;border:2px solid rgba(255,255,255,.28);display:inline-block;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.tile.multi .sw{width:24px;height:24px}
+.empty_circle{width:42px;height:42px;border-radius:50%;border:2px solid var(--line-strong);background:rgba(255,255,255,.02);display:inline-block}
+
+/* Live status rail / display preview */
+.preview-card{display:flex;flex-direction:column;gap:15px;padding:20px;border-radius:var(--radius-xl);background:linear-gradient(180deg,#1b1f1e,#141716);border:1px solid var(--line);box-shadow:0 30px 70px rgba(0,0,0,.35)}
+.preview-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.preview-kicker{font-size:9.5px;font-weight:700;letter-spacing:.2em;color:var(--muted-2);text-transform:uppercase}
+.preview-title{margin-top:3px;font-size:16px;font-weight:600;letter-spacing:-.01em}
+.preview-divider{height:1px;background:var(--line)}
+.preview-note{font-size:11.5px;line-height:1.6;color:var(--muted)}
+.preview-rows{display:flex;flex-direction:column;gap:9px}
+.preview-row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;font-size:12px;color:var(--muted)}
+.preview-row b{color:var(--text);font-weight:600;text-align:right;overflow-wrap:anywhere}
+.display-frame-wrap{display:flex;justify-content:center}
+.display-frame{width:200px;height:300px;border-radius:22px;border:6px solid #2a2a2a;background:#141414;box-shadow:0 16px 34px rgba(0,0,0,.45);overflow:hidden;position:relative}
+.disp{width:320px;height:480px;transform:scale(.5875);transform-origin:top left;background:#141414;color:#f5f5f5;position:absolute;top:0;left:0;font-family:'Poppins','Segoe UI',sans-serif}
+.disp-head{height:90px;background:#1e1e1e;padding:10px 14px;display:flex;flex-direction:column;justify-content:space-between}
+.disp-top{display:flex;align-items:center;gap:8px;color:#00c64d;font-size:12px;font-weight:600;letter-spacing:.08em}
+.disp-top img{height:22px;width:auto}
+.disp-icons{margin-left:auto;display:flex;gap:6px;align-items:center}
+.disp-ico{display:inline-flex;width:20px;height:20px;color:#808080}
+.disp-ico svg{width:20px;height:20px;display:block}
+.disp-name-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.disp-name{font-size:28px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.disp-page{font-size:16px;color:#00c64d}
+.disp-sub{font-size:12px;color:#a0a0a0}
+.disp-grid{height:341px;margin:0 10px;padding:10px 0;display:grid;grid-auto-rows:minmax(0,1fr);gap:6px}
+.disp-tile{background:#202020;border:1px solid #303030;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px 2px}
+.disp-tile.occupied{background:#262626;border-color:#404040}
+.disp-tile .lbl{font-size:11px;color:#707070;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.disp-tile.occupied .lbl{color:#c8c8c8}
+.disp-sw{width:34px;height:34px;border-radius:50%;border:2px solid #6a6a6a;display:inline-block}
+.disp-tile.multi .disp-sw{width:22px;height:22px}
+.disp-empty{width:34px;height:34px;border-radius:50%;border:2px solid #3d3d3d;background:#1a1a1a;display:inline-block}
+.disp-foot{height:28px;background:#1e1e1e;display:flex;align-items:center;justify-content:center;font-size:12px;color:#707070}
+
+/* Mobile */
+@media (max-width:1100px){
+  .content-wrap{flex-direction:column}
+  .preview-col{width:100%}
+  .preview-sticky{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:860px){
+  .sidebar{display:none}
+  .mobile-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);background:rgba(12,14,14,.8);position:sticky;top:0;z-index:15}
+  .mobile-bar .brand-logo{width:30px;height:30px}
+  .mobile-nav{display:flex;gap:6px;overflow:auto;padding:10px 16px;border-bottom:1px solid var(--line);background:rgba(16,18,18,.8)}
+  .mobile-nav .nav-item{padding:8px 13px;font-size:12px;white-space:nowrap}
+  .content-wrap{padding:20px 16px 18px}
+  .two-col{grid-template-columns:1fr}
+  .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .facts,.kv-table{grid-template-columns:1fr}
+  .preview-sticky{grid-template-columns:1fr}
+  .page-title{font-size:30px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <a class="brand" href="#/">
+      <img class="brand-logo" src="{{LOGO_DATA_URI}}" alt="BambuTagger Logo">
+      <span class="brand-copy">
+        <span class="brand-name">BambuTagger</span>
+        <span class="brand-sub">SHELFBUDDY</span>
+      </span>
+    </a>
+    <nav class="nav" aria-label="Hauptnavigation">
+      <a class="nav-item" data-route="overview" href="#/">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>Übersicht</span>
+      </a>
+      <a class="nav-item" data-route="shelves" href="#/shelves">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><rect x="3" y="10" width="18" height="4" rx="1"/><rect x="3" y="16" width="18" height="4" rx="1"/></svg>
+        <span>Regale</span>
+      </a>
+      <a class="nav-item" data-route="settings" href="#/settings">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2" fill="currentColor"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2" fill="currentColor"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="18" r="2" fill="currentColor"/></svg>
+        <span>Einstellungen</span>
+      </a>
+      <a class="nav-item" data-route="system" href="#/system">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/></svg>
+        <span>System</span>
+      </a>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="device-card">
+        <div class="device-card-top">
+          <span id="sideDot" class="conn-dot"></span>
+          <span id="sideTitle" class="device-card-title">ShelfBuddy</span>
+        </div>
+        <span id="sideSub" class="device-card-sub">Verbinde…</span>
+      </div>
+      <div class="sidebar-credit">by <a href="https://www.bambutagger.de" target="_blank" rel="noreferrer">BambuTagger</a></div>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <header class="mobile-bar">
+      <a class="brand" href="#/">
+        <img class="brand-logo" src="{{LOGO_DATA_URI}}" alt="BambuTagger Logo">
+        <span class="brand-copy">
+          <span class="brand-name">BambuTagger</span>
+          <span class="brand-sub">SHELFBUDDY</span>
+        </span>
+      </a>
+      <span id="mobileBadge" class="badge badge-muted"><span class="badge-dot"></span><span>Verbinde…</span></span>
+    </header>
+    <nav class="mobile-nav" aria-label="Navigation">
+      <a class="nav-item" data-route="overview" href="#/">Übersicht</a>
+      <a class="nav-item" data-route="shelves" href="#/shelves">Regale</a>
+      <a class="nav-item" data-route="settings" href="#/settings">Einstellungen</a>
+      <a class="nav-item" data-route="system" href="#/system">System</a>
+    </nav>
+
+    <div class="content-wrap">
+      <main class="content">
+        <!-- Übersicht -->
+        <section class="page" id="page-overview">
+          <div class="page-header">
+            <div class="page-header-copy">
+              <div class="eyebrow">Übersicht · ShelfBuddy</div>
+              <h1 class="page-title">Regal-<span class="accent">Belegung</span> auf einen Blick</h1>
+              <p class="page-lead">Der WT32-SC01 Plus zeigt deine Bambuddy-Lagerorte im Portrait-Format: ein Regal pro Seite, Swipes wechseln das Regal, die Farbkreise zeigen die zugeordneten Spulen.</p>
+            </div>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat-tile"><div class="stat-label">IP-Adresse</div><div class="stat-value neutral" id="statIp" style="font-size:19px">–</div><div class="stat-sub" id="statHost">–</div></div>
+            <div class="stat-tile"><div class="stat-label">Regale</div><div class="stat-value" id="statShelves">–</div><div class="stat-sub" id="statSlots">–</div></div>
+            <div class="stat-tile"><div class="stat-label">Belegte Lagerorte</div><div class="stat-value" id="statFilled">–</div><div class="stat-sub">Spulen mit Lagerort</div></div>
+            <div class="stat-tile"><div class="stat-label">Uptime</div><div class="stat-value neutral" id="statUptime" style="font-size:21px">–</div><div class="stat-sub" id="statFirmware">–</div></div>
+          </div>
+
+          <div class="card hero">
+            <div class="hero-top">
+              <div>
+                <div class="eyebrow">ShelfBuddy</div>
+                <h2 class="hero-title" id="heroTitle">ShelfBuddy</h2>
+                <div class="hero-meta" id="heroMeta">–</div>
+              </div>
+              <span id="heroBadge" class="badge badge-muted"><span class="badge-dot"></span><span>Verbinde…</span></span>
+            </div>
+            <div class="facts">
+              <div class="fact"><span class="k">WiFi</span><span class="v" id="factWifi">–</span></div>
+              <div class="fact"><span class="k">Bambuddy</span><span class="v" id="factBuddy">–</span></div>
+              <div class="fact"><span class="k">Hostname / mDNS</span><span class="v" id="factMdns">–</span></div>
+              <div class="fact"><span class="k">Firmware</span><span class="v" id="factVer">–</span></div>
+              <div class="fact full"><span class="k">Bambuddy URL</span><span class="v" id="factBuddyUrl">–</span></div>
+            </div>
+            <div class="hero-actions">
+              <a class="btn btn-primary" href="#/shelves">Regale ansehen</a>
+              <a class="btn btn-ghost" href="#/settings">Einstellungen öffnen</a>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="eyebrow">Live-Vorschau</div>
+                <h2 class="card-title">Aktuelles Regal</h2>
+                <p class="card-sub">So sieht die aktuelle Seite auf dem Display aus (Portrait 320×480, Swipe links/rechts wechselt das Regal).</p>
+              </div>
+              <div class="card-action"><a class="btn btn-outline btn-sm" href="#/shelves">Alle Regale</a></div>
+            </div>
+            <div class="tiles" id="overviewTiles"><div class="muted small">Lade Regale…</div></div>
+          </div>
+        </section>
+
+        <!-- Regale -->
+        <section class="page hidden" id="page-shelves">
+          <div class="page-header">
+            <div class="page-header-copy">
+              <div class="eyebrow">Regale · Bambuddy Lagerorte</div>
+              <h1 class="page-title">Regale &amp; <span class="accent">Belegung</span></h1>
+              <p class="page-lead">Alle Regale aus Bambuddy mit ihren Lagerorten und den Farb-Swatches der zugeordneten Spulen. Die Anzeige aktualisiert sich automatisch alle 5 Sekunden.</p>
+            </div>
+            <div class="card-action"><span class="badge badge-accent"><span class="badge-dot"></span><span id="shelfCountBadge">–</span></span></div>
+          </div>
+          <div class="card">
+            <div class="tabs" id="shelfTabs"></div>
+            <div class="tiles" id="tiles"><div class="muted small">Lade Regale…</div></div>
+            <div class="msg small muted" id="shelfMsg" style="margin-top:12px"></div>
+          </div>
+        </section>
+
+        <!-- Einstellungen -->
+        <section class="page hidden" id="page-settings">
+          <div class="page-header">
+            <div class="page-header-copy">
+              <div class="eyebrow">Einstellungen · Netzwerk &amp; Bambuddy</div>
+              <h1 class="page-title">Verbindung <span class="accent">konfigurieren</span></h1>
+              <p class="page-lead">WiFi und Bambuddy-Verbindung werden im Flash (NVS) gespeichert. Dieselben Einstellungen stehen auf dem Touchscreen unter <b>Settings</b> (nach unten wischen) bereit.</p>
+            </div>
+          </div>
+          <form id="formSettings" autocomplete="off">
+            <div class="two-col">
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <div class="eyebrow">WLAN</div>
+                    <h2 class="card-title">WiFi</h2>
+                    <p class="card-sub">Netzwerk auswählen oder SSID eingeben; das Passwort wird nur bei Bedarf geändert.</p>
+                  </div>
+                  <div class="card-action"><button type="button" class="btn btn-outline btn-sm" id="btnScan">Scan</button></div>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="wifiSsid">WiFi SSID</label>
+                  <input class="input" type="text" id="wifiSsid" maxlength="64" placeholder="WLAN-Name">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="wifiPass">WiFi Passwort <span id="passState" class="muted"></span></label>
+                  <input class="input" type="password" id="wifiPass" maxlength="128" placeholder="leer lassen = unverändert">
+                  <p class="field-hint">Leer lassen, um das gespeicherte Passwort zu behalten.</p>
+                </div>
+                <div id="scanList" class="scan-list"></div>
+              </div>
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <div class="eyebrow">BAMBUDDY</div>
+                    <h2 class="card-title">Backend-Verbindung</h2>
+                    <p class="card-sub">ShelfBuddy liest Lagerorte und Spulen direkt aus Bambuddy.</p>
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="bambuddyUrl">Bambuddy URL</label>
+                  <input class="input" type="text" id="bambuddyUrl" maxlength="160" placeholder="http://192.168.1.50:8000">
+                  <p class="field-hint">Mit <code>http://</code> oder <code>https://</code> beginnen.</p>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="apiKey">Bambuddy API-Key <span id="keyState" class="muted"></span></label>
+                  <input class="input" type="password" id="apiKey" maxlength="160" placeholder="leer lassen = unverändert">
+                  <p class="field-hint">API-Key aus Bambuddy unter Einstellungen → API.</p>
+                </div>
+              </div>
+            </div>
+            <div class="card" style="margin-top:22px">
+              <div class="savebar">
+                <button type="submit" class="btn btn-primary" id="btnSave">Speichern &amp; Neustart</button>
+                <span class="msg" id="settingsMsg">Änderungen werden gespeichert und das Gerät startet neu.</span>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <!-- System -->
+        <section class="page hidden" id="page-system">
+          <div class="page-header">
+            <div class="page-header-copy">
+              <div class="eyebrow">System · Gerät &amp; Firmware</div>
+              <h1 class="page-title">Gerät &amp; <span class="accent">Status</span></h1>
+              <p class="page-lead">Hardware-, Netzwerk- und Speicherinformationen des WT32-SC01 Plus.</p>
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head"><div><div class="eyebrow">GERÄT</div><h2 class="card-title">ShelfBuddy</h2></div><span class="badge badge-accent">WT32-SC01 Plus</span></div>
+              <div class="kv-table">
+                <div class="kv-row"><span class="k">Firmware</span><span class="v" id="sysVer">–</span></div>
+                <div class="kv-row"><span class="k">Uptime</span><span class="v" id="sysUptime">–</span></div>
+                <div class="kv-row"><span class="k">IP-Adresse</span><span class="v" id="sysIp">–</span></div>
+                <div class="kv-row"><span class="k">RSSI</span><span class="v" id="sysRssi">–</span></div>
+                <div class="kv-row full"><span class="k">Hostname</span><span class="v" id="sysHost">–</span></div>
+                <div class="kv-row full"><span class="k">mDNS</span><span class="v" id="sysMdns">–</span></div>
+                <div class="kv-row"><span class="k">Heap frei</span><span class="v" id="sysHeap">–</span></div>
+                <div class="kv-row"><span class="k">PSRAM frei</span><span class="v" id="sysPsram">–</span></div>
+              </div>
+            </div>
+            <div class="stack-col">
+              <div class="card">
+                <div class="card-head"><div><div class="eyebrow">Verbindung</div><h2 class="card-title">Bambuddy &amp; WiFi</h2></div></div>
+                <div class="kv-table">
+                  <div class="kv-row full"><span class="k">WiFi</span><span class="v" id="sysWifi">–</span></div>
+                  <div class="kv-row full"><span class="k">Bambuddy</span><span class="v" id="sysBuddy">–</span></div>
+                  <div class="kv-row full"><span class="k">Letzter Fehler</span><span class="v" id="sysError">–</span></div>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-head"><div><div class="eyebrow">Wartung</div><h2 class="card-title">Neustart</h2><p class="card-sub">Startet den ShelfBuddy neu; Einstellungen bleiben erhalten.</p></div></div>
+                <button type="button" class="btn btn-danger-ghost" id="btnReboot">Gerät neu starten</button>
+                <div class="msg small muted" id="rebootMsg" style="margin-top:10px"></div>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="hint-box"><b>OTA-Update:</b> Firmware-Updates gehen per PlatformIO/ArduinoOTA über <code>bambutagger-shelfbuddy.local</code> (Passwort aus <code>include/secrets.h</code>).</div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Live status rail -->
+      <aside class="preview-col">
+        <div class="preview-sticky">
+          <div class="preview-card">
+            <div class="preview-head">
+              <div>
+                <div class="preview-kicker">Live-Status</div>
+                <div class="preview-title">ShelfBuddy</div>
+              </div>
+              <span id="railBadge" class="badge badge-muted"><span class="badge-dot"></span><span>–</span></span>
+            </div>
+            <div class="preview-divider"></div>
+            <div class="preview-rows">
+              <div class="preview-row"><span>WiFi</span><b id="railWifi">–</b></div>
+              <div class="preview-row"><span>Bambuddy</span><b id="railBuddy">–</b></div>
+              <div class="preview-row"><span>Regal</span><b id="railShelf">–</b></div>
+              <div class="preview-row"><span>Belegt</span><b id="railFilled">–</b></div>
+            </div>
+            <div class="preview-divider"></div>
+            <div class="display-frame-wrap">
+              <div class="display-frame">
+                <div class="disp">
+                  <div class="disp-head">
+                    <div class="disp-top">
+                      <img src="{{LOGO_DATA_URI}}" alt=""><span>SHELFBUDDY</span>
+                      <span class="disp-icons">
+                        <span id="dispWifi" class="disp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2.5 8.5a15 15 0 0 1 19 0"/><path d="M5.5 12a10.5 10.5 0 0 1 13 0"/><path d="M8.5 15.5a6 6 0 0 1 7 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor" stroke="none"/></svg></span>
+                        <span id="dispBuddy" class="disp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .7-7.94A6 6 0 0 0 6.2 8.7 4.5 4.5 0 0 0 7 18z"/><path d="M12 12v4"/><path d="M10 14l2-2 2 2"/></svg></span>
+                      </span>
+                    </div>
+                    <div class="disp-name-row"><span class="disp-name" id="dispName">ShelfBuddy</span><span class="disp-page" id="dispPage"></span></div>
+                    <div class="disp-sub" id="dispSub">Loading...</div>
+                  </div>
+                  <div class="disp-grid" id="dispGrid"></div>
+                  <div class="disp-foot" id="dispHint">Swipe down: Settings · Swipe left/right: Shelf</div>
+                </div>
+              </div>
+            </div>
+            <div class="preview-note">Display-Vorschau 320×480 · Swipe links/rechts wechselt das Regal, Swipe nach unten öffnet die Einstellungen.</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="site-footer">
+      <span>BambuTagger ShelfBuddy</span><span class="footer-sep">·</span>
+      <a href="https://www.bambutagger.de" target="_blank" rel="noreferrer">bambutagger.de</a><span class="footer-sep">·</span>
+      <a href="https://ko-fi.com/bambutagger" target="_blank" rel="noreferrer">Ko-fi</a>
+    </footer>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const ROUTES = ['overview', 'shelves', 'settings', 'system'];
+let shelves = [];
+let shelfIndex = 0;
+const dispShelfIndex = 0;
+
+function parseRoute() {
+  const raw = (location.hash || '#/').replace(/^#\/?/, '').split('?')[0].toLowerCase();
+  return ROUTES.includes(raw) ? raw : 'overview';
+}
+function applyRoute() {
+  const route = parseRoute();
+  ROUTES.forEach(r => $('page-' + r).classList.toggle('hidden', r !== route));
+  document.querySelectorAll('.nav-item').forEach(el => {
+    el.classList.toggle('is-active', el.dataset.route === route);
+  });
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+window.addEventListener('hashchange', applyRoute);
+
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function hexColor(rgb) { return '#' + (Number(rgb) >>> 0).toString(16).padStart(6, '0'); }
+function compactName(name) {
+  const m = /^Row\s+(\d+)\s+Col\s+(\d+)$/.exec(name || '');
+  return m ? `R${m[1]} C${m[2]}` : (name || '?');
+}
+function computeGrid(slots) {
+  const n = slots.length;
+  const parsed = slots.map(s => {
+    const m = /^Row\s+(\d+)\s+Col\s+(\d+)$/i.exec(s.name || '');
+    return m ? { r: Number(m[1]), c: Number(m[2]) } : null;
+  });
+  if (n > 0 && parsed.every(Boolean)) {
+    let rows = 0, cols = 0;
+    parsed.forEach(p => { rows = Math.max(rows, p.r); cols = Math.max(cols, p.c); });
+    if (rows > 0 && cols > 0) return { rows, cols, cells: parsed };
+  }
+  let cols = 1;
+  while (cols < 5 && cols * cols < n) cols++;
+  const rows = Math.max(1, Math.ceil(n / cols));
+  return { rows, cols, cells: slots.map((_, i) => ({ r: Math.floor(i / cols) + 1, c: (i % cols) + 1 })) };
+}
+function fmtUptime(sec) {
+  sec = Number(sec) || 0;
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m ${sec % 60}s`;
+}
+function fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n > 1048576) return (n / 1048576).toFixed(1) + ' MB';
+  if (n > 1024) return Math.round(n / 1024) + ' KB';
+  return n + ' B';
+}
+async function getJson(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return await r.json();
+}
+
+function tileHtml(slot, cell) {
+  const sw = slot.swatches || [];
+  const label = escapeHtml(compactName(slot.name));
+  const title = escapeHtml(slot.path || slot.name || '');
+  const place = cell ? ` style="grid-row:${cell.r};grid-column:${cell.c}"` : '';
+  let inner = '';
+  if (!sw.length) inner = '<span class="empty_circle"></span>';
+  else inner = sw.slice(0, 8).map(s => `<span class="sw" style="background:${hexColor(s.rgb)}" title="${escapeHtml([s.material, s.color_name, s.brand].filter(Boolean).join(' · ') || ('Spule #' + s.spool_id))}"></span>`).join('');
+  return `<div class="tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}"${place}><div class="lbl" title="${title}">${label}</div><div class="swatches">${inner}</div></div>`;
+}
+function dispTileHtml(slot, cell) {
+  const sw = slot.swatches || [];
+  const label = escapeHtml(compactName(slot.name));
+  const place = cell ? ` style="grid-row:${cell.r};grid-column:${cell.c}"` : '';
+  let inner = '';
+  if (!sw.length) inner = '<span class="disp-empty"></span>';
+  else inner = sw.slice(0, 4).map(s => `<span class="disp-sw" style="background:${hexColor(s.rgb)}"></span>`).join('');
+  return `<div class="disp-tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}"${place}><div class="lbl">${label}</div>${inner}</div>`;
+}
+
+let lastStatus = null;
+function renderRail(status) {
+  const wifiOk = status && status.wifi_connected;
+  const buddyOk = status && status.bambuddy_connected;
+  const buddyLoaded = status && status.bambuddy_loaded;
+  const railCls = (wifiOk && buddyOk) ? 'badge-accent' : ((wifiOk && buddyLoaded) ? 'badge-warning' : 'badge-danger');
+  const railText = (wifiOk && buddyOk) ? 'Online' : (wifiOk ? (buddyLoaded ? 'Bambuddy veraltet' : 'Bambuddy getrennt') : 'WiFi getrennt');
+  $('railBadge').className = 'badge ' + railCls;
+  $('railBadge').innerHTML = '<span class="badge-dot"></span><span>' + railText + '</span>';
+  $('railWifi').textContent = wifiOk ? `${status.wifi_ssid} · ${status.rssi} dBm` : 'nicht verbunden';
+  $('railBuddy').textContent = buddyOk ? 'verbunden' : (buddyLoaded ? 'veraltet' : (status.buddy_error || 'nicht verbunden'));
+  $('dispWifi').style.color = wifiOk ? '#00c64d' : '#ffb74d';
+  $('dispBuddy').style.color = buddyOk ? '#00c64d' : (buddyLoaded ? '#ffb74d' : (status.buddy_error ? '#ff8888' : '#808080'));
+}
+
+function renderShelfViews() {
+  const tabs = $('shelfTabs');
+  tabs.innerHTML = '';
+  if (!shelves.length) {
+    $('tiles').innerHTML = '<div class="muted small">Keine Regale/Lagerorte in Bambuddy gefunden.</div>';
+    $('overviewTiles').innerHTML = '<div class="muted small">Keine Regale/Lagerorte in Bambuddy gefunden.</div>';
+    $('dispGrid').innerHTML = '';
+    $('dispName').textContent = 'No shelves';
+    $('dispSub').textContent = 'No storage locations in Bambuddy';
+    $('dispPage').textContent = '';
+    $('railShelf').textContent = '–';
+    $('railFilled').textContent = '–';
+    $('shelfCountBadge').textContent = '0 Regale';
+    return;
+  }
+  if (shelfIndex >= shelves.length) shelfIndex = shelves.length - 1;
+  shelves.forEach((sh, idx) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tab' + (idx === shelfIndex ? ' active' : '');
+    b.textContent = sh.name || sh.path || `Shelf ${idx + 1}`;
+    b.onclick = () => { shelfIndex = idx; renderShelfViews(); };
+    tabs.appendChild(b);
+  });
+  const sh = shelves[shelfIndex];
+  const slots = sh.slots || [];
+  const filled = slots.filter(s => (s.swatches || []).length > 0).length;
+  const grid = computeGrid(slots);
+  const tilesHtml = slots.length
+    ? slots.map((slot, i) => tileHtml(slot, grid.cells[i])).join('')
+    : '<div class="muted small">Keine Lagerorte auf diesem Regal.</div>';
+  for (const id of ['tiles', 'overviewTiles']) {
+    const el = $(id);
+    el.style.gridTemplateColumns = `repeat(${grid.cols}, minmax(0, 1fr))`;
+    el.style.gridTemplateRows = `repeat(${grid.rows}, minmax(0, 1fr))`;
+    el.innerHTML = tilesHtml;
+  }
+  $('shelfCountBadge').textContent = `${shelves.length} Regal${shelves.length === 1 ? '' : 'e'} · ${filled} / ${slots.length} belegt`;
+  $('railShelf').textContent = sh.name || sh.path || '–';
+  $('railFilled').textContent = `${filled} / ${slots.length}`;
+
+  // Display preview (320x480 grid, positioned by Row/Col)
+  const disp = shelves[Math.min(dispShelfIndex, shelves.length - 1)];
+  const dslots = disp.slots || [];
+  const dfilled = dslots.filter(s => (s.swatches || []).length > 0).length;
+  $('dispName').textContent = disp.name || disp.path || 'Shelf';
+  $('dispPage').textContent = `${Math.min(dispShelfIndex, shelves.length - 1) + 1} / ${shelves.length}`;
+  $('dispSub').textContent = `${dfilled} / ${dslots.length} filled`;
+  const dgrid = computeGrid(dslots);
+  $('dispGrid').style.gridTemplateColumns = `repeat(${dgrid.cols}, minmax(0, 1fr))`;
+  $('dispGrid').style.gridTemplateRows = `repeat(${dgrid.rows}, minmax(0, 1fr))`;
+  $('dispGrid').innerHTML = dslots.map((slot, i) => dispTileHtml(slot, dgrid.cells[i])).join('');
+  $('dispHint').textContent = shelves.length <= 1 ? 'Swipe down: Settings' : 'Swipe down: Settings · Swipe left/right: Shelf';
+}
+
+async function refreshStatus() {
+  try {
+    const s = await getJson('/api/status');
+    lastStatus = s;
+    const wifiOk = !!s.wifi_connected;
+    const buddyOk = !!s.bambuddy_connected;
+    const buddyLoaded = !!s.bambuddy_loaded;
+    $('statIp').textContent = s.ip || '–';
+    $('statHost').textContent = (s.hostname || 'bambutagger-shelfbuddy') + '.local';
+    $('statShelves').textContent = s.shelf_count ?? '–';
+    $('statSlots').textContent = `${s.slot_count ?? 0} Lagerorte`;
+    $('statFilled').textContent = `${s.filled_slots ?? 0} / ${s.slot_count ?? 0}`;
+    $('statUptime').textContent = fmtUptime(s.uptime_s);
+    $('statFirmware').textContent = `v${s.version || '–'}`;
+
+    $('sideDot').className = 'conn-dot ' + (wifiOk ? 'is-on' : 'is-off');
+    $('sideTitle').textContent = wifiOk ? 'ShelfBuddy online' : 'ShelfBuddy offline';
+    $('sideSub').textContent = `v${s.version || '–'} · ${s.ip || s.hostname || '–'}`;
+
+    const heroCls = (wifiOk && buddyOk) ? 'badge-accent' : ((wifiOk && buddyLoaded) ? 'badge-warning' : 'badge-danger');
+    const heroText = (wifiOk && buddyOk) ? 'Verbunden' : (wifiOk ? (buddyLoaded ? 'Bambuddy veraltet' : 'Bambuddy getrennt') : 'WiFi getrennt');
+    $('heroBadge').className = 'badge ' + heroCls;
+    $('heroBadge').innerHTML = '<span class="badge-dot"></span><span>' + heroText + '</span>';
+    $('mobileBadge').className = 'badge ' + heroCls;
+    $('mobileBadge').innerHTML = '<span class="badge-dot"></span><span>' + (wifiOk ? 'Online' : 'Offline') + '</span>';
+    $('heroTitle').textContent = (s.hostname || 'bambutagger-shelfbuddy');
+    $('heroMeta').textContent = `BambuTagger ShelfBuddy v${s.version || '–'} · ${s.ip || '–'} · Uptime ${fmtUptime(s.uptime_s)}`;
+    $('factWifi').innerHTML = wifiOk ? `<span class="state ok">${escapeHtml(s.wifi_ssid || '')}</span> · ${s.rssi ?? '?'} dBm` : '<span class="state err">nicht verbunden</span>';
+    $('factBuddy').innerHTML = buddyOk ? '<span class="state ok">verbunden</span>' : (buddyLoaded ? '<span class="state warn">veraltet</span>' : '<span class="state err">nicht verbunden</span>');
+    $('factMdns').textContent = (s.hostname || 'bambutagger-shelfbuddy') + '.local';
+    $('factVer').textContent = 'v' + (s.version || '–');
+    $('factBuddyUrl').textContent = s.bambuddy_url || '–';
+
+    $('sysVer').textContent = 'v' + (s.version || '–');
+    $('sysUptime').textContent = fmtUptime(s.uptime_s);
+    $('sysIp').textContent = s.ip || '–';
+    $('sysRssi').textContent = wifiOk ? `${s.rssi ?? '?'} dBm` : '–';
+    $('sysHost').textContent = s.hostname || '–';
+    $('sysMdns').textContent = (s.hostname || 'bambutagger-shelfbuddy') + '.local';
+    $('sysHeap').textContent = fmtBytes(s.heap_free);
+    $('sysPsram').textContent = fmtBytes(s.psram_free);
+    $('sysWifi').innerHTML = wifiOk ? `<span class="state ok">${escapeHtml(s.wifi_ssid || '')}</span> · ${escapeHtml(s.ip || '')}` : '<span class="state err">nicht verbunden</span>';
+    $('sysBuddy').innerHTML = buddyOk ? `<span class="state ok">verbunden</span> · ${escapeHtml(s.bambuddy_url || '')}` : (buddyLoaded ? '<span class="state warn">veraltet</span>' : '<span class="state err">nicht verbunden</span>');
+    $('sysError').textContent = s.buddy_error || '–';
+    renderRail(s);
+  } catch (e) {
+    $('sideDot').className = 'conn-dot is-off';
+    $('sideTitle').textContent = 'ShelfBuddy nicht erreichbar';
+    $('sideSub').textContent = 'Verbindung wird wiederhergestellt…';
+    $('heroBadge').className = 'badge badge-danger';
+    $('heroBadge').innerHTML = '<span class="badge-dot"></span><span>Offline</span>';
+    $('railBadge').className = 'badge badge-danger';
+    $('railBadge').innerHTML = '<span class="badge-dot"></span><span>Offline</span>';
+  }
+}
+
+async function refreshShelves() {
+  try {
+    const d = await getJson('/api/shelves');
+    shelves = d.shelves || [];
+    if (shelfIndex >= shelves.length) shelfIndex = Math.max(0, shelves.length - 1);
+    renderShelfViews();
+    $('shelfMsg').textContent = d.error ? ('Fehler: ' + d.error) : '';
+  } catch (e) {
+    $('shelfMsg').textContent = 'Regale konnten nicht geladen werden: ' + e.message;
+  }
+}
+
+async function loadSettings() {
+  try {
+    const s = await getJson('/api/settings');
+    $('wifiSsid').value = s.wifi_ssid || '';
+    $('bambuddyUrl').value = s.bambuddy_url || '';
+    $('wifiPass').placeholder = s.wifi_password_set ? 'leer lassen = unverändert' : 'kein Passwort gesetzt';
+    $('apiKey').placeholder = s.bambuddy_api_key_set ? 'leer lassen = unverändert' : 'API-Key eingeben';
+    $('passState').textContent = s.wifi_password_set ? '· gesetzt' : '· nicht gesetzt';
+    $('keyState').textContent = s.bambuddy_api_key_set ? '· gesetzt' : '· nicht gesetzt';
+  } catch (e) {
+    $('settingsMsg').textContent = 'Einstellungen konnten nicht geladen werden: ' + e.message;
+    $('settingsMsg').className = 'msg err';
+  }
+}
+
+$('btnScan').onclick = async () => {
+  const list = $('scanList');
+  list.innerHTML = '<div class="muted small">Suche WLAN-Netze…</div>';
+  $('btnScan').disabled = true;
+  try {
+    const d = await getJson('/api/wifi/scan', { method: 'POST' });
+    const nets = d.networks || [];
+    list.innerHTML = '';
+    if (!nets.length) {
+      list.innerHTML = '<div class="muted small">Keine WLAN-Netze gefunden.</div>';
+      return;
+    }
+    nets.forEach(n => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'scan-item';
+      item.innerHTML = `<span>${escapeHtml(n.ssid)}${n.secure ? ' 🔒' : ''}</span><span class="muted">${n.rssi} dBm</span>`;
+      item.onclick = () => { $('wifiSsid').value = n.ssid; list.innerHTML = ''; $('wifiPass').focus(); };
+      list.appendChild(item);
+    });
+  } catch (e) {
+    list.innerHTML = '<div class="small" style="color:#ff9ba6">Scan fehlgeschlagen: ' + escapeHtml(e.message) + '</div>';
+  } finally {
+    $('btnScan').disabled = false;
+  }
+};
+
+$('formSettings').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const msg = $('settingsMsg');
+  const btn = $('btnSave');
+  msg.textContent = '';
+  msg.className = 'msg';
+  const payload = {
+    wifi_ssid: $('wifiSsid').value.trim(),
+    bambuddy_url: $('bambuddyUrl').value.trim()
+  };
+  const pass = $('wifiPass').value;
+  const key = $('apiKey').value.trim();
+  if (pass.length > 0) payload.wifi_password = pass;
+  if (key.length > 0) payload.bambuddy_api_key = key;
+  btn.disabled = true;
+  try {
+    const r = await getJson('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    msg.textContent = r.message || 'Gespeichert – Gerät startet neu…';
+    msg.className = 'msg ok';
+    setTimeout(() => location.reload(), 7000);
+  } catch (e) {
+    msg.textContent = 'Speichern fehlgeschlagen: ' + e.message;
+    msg.className = 'msg err';
+    btn.disabled = false;
+  }
+};
+
+$('btnReboot').onclick = async () => {
+  const msg = $('rebootMsg');
+  if (!confirm('ShelfBuddy wirklich neu starten?')) return;
+  $('btnReboot').disabled = true;
+  msg.textContent = 'Neustart wird ausgelöst…';
+  try {
+    await getJson('/api/reboot', { method: 'POST' });
+    msg.textContent = 'Gerät startet neu…';
+    setTimeout(() => location.reload(), 6000);
+  } catch (e) {
+    msg.textContent = 'Neustart fehlgeschlagen: ' + e.message;
+    $('btnReboot').disabled = false;
+  }
+};
+
+applyRoute();
+refreshStatus();
+refreshShelves();
+loadSettings();
+setInterval(refreshStatus, 4000);
+setInterval(refreshShelves, 5000);
+</script>
+</body>
+</html>
