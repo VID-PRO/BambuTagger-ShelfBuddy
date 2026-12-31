@@ -430,6 +430,20 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
               </div>
             </div>
             <div class="card" style="margin-top:22px">
+              <div class="card-head">
+                <div>
+                  <div class="eyebrow">Anzeige</div>
+                  <h2 class="card-title">Hervorhebung</h2>
+                  <p class="card-sub">Wie lange ein gescannter Spool auf dem Display markiert bleibt, bevor die Hervorhebung automatisch verschwindet.</p>
+                </div>
+              </div>
+              <div class="field" style="max-width:280px;margin-bottom:0">
+                <label class="field-label" for="timeoutS">Timeout (Sekunden)</label>
+                <input class="input" type="number" id="timeoutS" min="1" max="3600" step="1">
+                <p class="field-hint">1–3600 Sekunden, Standard 10.</p>
+              </div>
+            </div>
+            <div class="card" style="margin-top:22px">
               <div class="savebar">
                 <button type="submit" class="btn btn-primary" id="btnSave">Speichern &amp; Neustart</button>
                 <span class="msg" id="settingsMsg">Änderungen werden gespeichert und das Gerät startet neu.</span>
@@ -766,6 +780,7 @@ async function loadSettings() {
     $('apiKey').placeholder = s.bambuddy_api_key_set ? 'leer lassen = unverändert' : 'API-Key eingeben';
     $('passState').textContent = s.wifi_password_set ? '· gesetzt' : '· nicht gesetzt';
     $('keyState').textContent = s.bambuddy_api_key_set ? '· gesetzt' : '· nicht gesetzt';
+    $('timeoutS').value = s.highlight_timeout_s ?? 10;
   } catch (e) {
     $('settingsMsg').textContent = 'Einstellungen konnten nicht geladen werden: ' + e.message;
     $('settingsMsg').className = 'msg err';
@@ -805,9 +820,16 @@ $('formSettings').onsubmit = async (ev) => {
   const btn = $('btnSave');
   msg.textContent = '';
   msg.className = 'msg';
+  const timeoutValue = parseInt($('timeoutS').value, 10);
+  if (!Number.isFinite(timeoutValue) || timeoutValue < 1 || timeoutValue > 3600) {
+    msg.textContent = 'Timeout muss zwischen 1 und 3600 Sekunden liegen.';
+    msg.className = 'msg err';
+    return;
+  }
   const payload = {
     wifi_ssid: $('wifiSsid').value.trim(),
-    bambuddy_url: $('bambuddyUrl').value.trim()
+    bambuddy_url: $('bambuddyUrl').value.trim(),
+    highlight_timeout_s: timeoutValue
   };
   const pass = $('wifiPass').value;
   const key = $('apiKey').value.trim();

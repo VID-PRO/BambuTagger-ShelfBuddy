@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdint.h>
 #include <string>
 
 struct ShelfSettings {
@@ -7,6 +8,7 @@ struct ShelfSettings {
   std::string wifi_password;
   std::string bambuddy_url;
   std::string bambuddy_api_key;
+  uint16_t highlight_timeout_s = 10;
 };
 
 // Load settings from NVS (falling back to compile-time defaults from config.h).

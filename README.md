@@ -30,8 +30,8 @@
 | **Shelf display** | One Bambuddy shelf (top-level storage location, e.g. `Billy-01`) per page; each leaf storage location becomes a tile with the colour swatch(es) of its assigned spool(s). Empty locations show a hollow placeholder circle. |
 | **Navigation** | Swipe **left/right** to switch shelves (wraps around); page indicator `1 / N` in the header. |
 | **Header** | Embedded BambuTagger logo, shelf name, occupied/total count and small status icons for **WiFi** and **Bambuddy** (green = connected, amber = reconnecting/stale, red = disconnected). |
-| **Settings** | Swipe **down** on the shelf view to open Settings. Configure WiFi SSID/password, Bambuddy URL and API key with the on-screen keyboard; values are stored in NVS and applied after the automatic restart. Swipe up or **Back** to close. |
-| **RFID scanning** | RC522 reader on the 8-pin I/O connector (SPI). Scan a spool tag: ShelfBuddy looks up the spool in Bambuddy (`GET /api/v1/inventory/spools/by-tag?tag_uid=…`). If the spool has a location, the display switches to its shelf page and highlights the location tile with an accent border for 10 seconds. If the spool has no location yet, all free tiles become tappable: tapping one assigns the spool to that location (`PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}`) and highlights it; the highlight clears automatically after 10 seconds. |
+| **Settings** | Swipe **down** on the shelf view to open Settings. Configure WiFi SSID/password, Bambuddy URL, API key and highlight timeout (1–3600 s, default 10 s) with the on-screen keyboard; values are stored in NVS and applied after the automatic restart. Swipe up or **Back** to close. |
+| **RFID scanning** | RC522 reader on the 8-pin I/O connector (SPI). Scan a spool tag: ShelfBuddy looks up the spool in Bambuddy (`GET /api/v1/inventory/spools/by-tag?tag_uid=…`). If the spool has a location, the display switches to its shelf page and highlights the location tile with an accent border for the configured timeout (default 10 s). If the spool has no location yet, all free tiles become tappable: tapping one assigns the spool to that location (`PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}`) and highlights it; the highlight clears automatically after the timeout. |
 | **Data source** | Bambuddy internal inventory API: `GET /api/v1/inventory/locations` and `GET /api/v1/inventory/spools`, polled every 15 s in a background task. API key is sent as `X-API-Key`. |
 | **Networking** | WiFi station with DHCP hostname `bambutagger-shelfbuddy`; mDNS `bambutagger-shelfbuddy.local`; ArduinoOTA with password from `secrets.h`. |
 | **Web UI** | Embedded responsive web interface at `http://bambutagger-shelfbuddy.local/` with overview, shelves, settings, system page and a live display preview. |
@@ -154,12 +154,12 @@ With the PlatformIO CLI venv directly: `~/.platformio/penv/Scripts/pio.exe run -
 | Swipe right | Previous shelf |
 | Swipe down (shelf view) | Open Settings |
 | Swipe up or **Back** (Settings) | Close Settings |
-| Tap a settings field | Open on-screen keyboard for WiFi SSID, WiFi password, Bambuddy URL or Bambuddy API key |
+| Tap a settings field | Open on-screen keyboard for WiFi SSID, WiFi password, Bambuddy URL, Bambuddy API key or highlight timeout (seconds, 1–3600) |
 | **Save & Restart** | Validate, write settings to NVS, restart the device |
-| Scan a spool tag (RC522) | Look up the spool in Bambuddy; jump to its shelf and highlight its location tile (accent border, clears after 10 s) |
-| Tap a free tile after scanning an unassigned spool | Assign the spool to that storage location in Bambuddy (highlight clears after 10 s) |
+| Scan a spool tag (RC522) | Look up the spool in Bambuddy; jump to its shelf and highlight its location tile (accent border, clears after the configured timeout) |
+| Tap a free tile after scanning an unassigned spool | Assign the spool to that storage location in Bambuddy (highlight clears after the configured timeout) |
 
-The header shows the BambuTagger logo on the left and two small status icons on the right: WiFi and Bambuddy backend. The footer shows the current filled/total count and a short gesture hint; while a scanned spool is active it shows the spool name and location / assignment prompt instead.
+The header shows the BambuTagger logo on the left and two small status icons on the right: WiFi and Bambuddy backend. The footer shows the current filled/total count and a short gesture hint; while a scanned spool is active it shows the spool label starting with its brand (brand, material, colour) and the location / assignment prompt instead.
 
 ---
 
@@ -217,7 +217,7 @@ docs/screenshots/       Screenshots used in this README
 
 - Bambuddy's internal inventory API is used (`/api/v1/inventory/...`). If your Bambuddy runs in Spoolman mode, the spool endpoints differ; adjust `src/api.cpp`.
 - RC522 supply voltage: the 8-pin I/O connector's pin 1 is **+5 V**. A standard RC522 module is a 3.3 V device — power it from 3.3 V (DEBUG connector pin 2 or a 3.3 V pad) unless your module explicitly supports 5 V input with an onboard regulator. All SPI and RST lines are 3.3 V logic.
-- If a scanned spool has no location in Bambuddy, the display marks free storage locations with a `+`; tapping one sends `PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}` and refreshes the shelf. Scanned tags are looked up by their 4- or 7-byte UID (uppercase hex) via `by-tag`.
+- If a scanned spool has no location in Bambuddy, the display marks free storage locations with a `+`; tapping one sends `PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}` and refreshes the shelf. Scanned tags are looked up by their 4- or 7-byte UID (uppercase hex) via `by-tag`. The highlight timeout is stored in NVS (`timeout_s`) and can be changed in the touchscreen Settings or the web UI.
 - If display colours look inverted, toggle `cfg.invert` in `src/display.cpp`. If the image or touch is rotated/mirrored on your board revision, adjust `LCD_ROTATION` in `include/config.h` or the `offset_rotation` fields in `src/display.cpp`.
 - The hostname defaults to `bambutagger-shelfbuddy` (`SHELFBUDDY_HOSTNAME` in `include/config.h`).
 

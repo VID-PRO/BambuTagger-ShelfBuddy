@@ -140,6 +140,7 @@ void handleSettingsGet() {
   doc["wifi_password_set"] = !cfg.wifi_password.empty();
   doc["bambuddy_url"] = cfg.bambuddy_url;
   doc["bambuddy_api_key_set"] = !cfg.bambuddy_api_key.empty();
+  doc["highlight_timeout_s"] = cfg.highlight_timeout_s;
   sendJsonDoc(200, doc);
 }
 
@@ -172,6 +173,14 @@ void handleSettingsPost() {
   if (in["bambuddy_api_key"].is<const char *>()) {
     const std::string key = trimText(in["bambuddy_api_key"].as<const char *>());
     if (!key.empty()) next.bambuddy_api_key = key;
+  }
+  if (in["highlight_timeout_s"].is<int>()) {
+    const int timeout_s = in["highlight_timeout_s"].as<int>();
+    if (timeout_s < SHELF_TIMEOUT_MIN_S || timeout_s > SHELF_TIMEOUT_MAX_S) {
+      sendError(400, "Highlight timeout must be between 1 and 3600 seconds");
+      return;
+    }
+    next.highlight_timeout_s = static_cast<uint16_t>(timeout_s);
   }
 
   if (next.wifi_ssid.empty()) {

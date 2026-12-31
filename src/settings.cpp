@@ -32,6 +32,11 @@ void settingsBegin() {
   loaded.wifi_password = prefToString(prefs, "wifi_pass", WIFI_PASSWORD);
   loaded.bambuddy_url = prefToString(prefs, "buddy_url", BAMBUDDY_URL);
   loaded.bambuddy_api_key = prefToString(prefs, "buddy_key", BAMBUDDY_API_KEY);
+  loaded.highlight_timeout_s = prefs.getUShort("timeout_s", SHELF_TIMEOUT_DEFAULT_S);
+  if (loaded.highlight_timeout_s < SHELF_TIMEOUT_MIN_S ||
+      loaded.highlight_timeout_s > SHELF_TIMEOUT_MAX_S) {
+    loaded.highlight_timeout_s = SHELF_TIMEOUT_DEFAULT_S;
+  }
   prefs.end();
 
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
@@ -39,8 +44,9 @@ void settingsBegin() {
   s_loaded = true;
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
 
-  Serial.printf("[settings] WiFi SSID=%s, Bambuddy=%s\n", loaded.wifi_ssid.c_str(),
-                loaded.bambuddy_url.c_str());
+  Serial.printf("[settings] WiFi SSID=%s, Bambuddy=%s, timeout=%us\n",
+                loaded.wifi_ssid.c_str(), loaded.bambuddy_url.c_str(),
+                (unsigned) loaded.highlight_timeout_s);
 }
 
 ShelfSettings settingsGet() {
@@ -58,16 +64,23 @@ bool settingsSave(const ShelfSettings &settings) {
     Serial.println("[settings] could not open NVS namespace");
     return false;
   }
+  uint16_t timeout_s = settings.highlight_timeout_s;
+  if (timeout_s < SHELF_TIMEOUT_MIN_S || timeout_s > SHELF_TIMEOUT_MAX_S) {
+    timeout_s = SHELF_TIMEOUT_DEFAULT_S;
+  }
   prefs.putString("wifi_ssid", settings.wifi_ssid.c_str());
   prefs.putString("wifi_pass", settings.wifi_password.c_str());
   prefs.putString("buddy_url", settings.bambuddy_url.c_str());
   prefs.putString("buddy_key", settings.bambuddy_api_key.c_str());
+  prefs.putUShort("timeout_s", timeout_s);
   prefs.end();
 
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
   s_settings = settings;
+  s_settings.highlight_timeout_s = timeout_s;
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
-  Serial.printf("[settings] saved: WiFi SSID=%s, Bambuddy=%s\n", settings.wifi_ssid.c_str(),
-                settings.bambuddy_url.c_str());
+  Serial.printf("[settings] saved: WiFi SSID=%s, Bambuddy=%s, timeout=%us\n",
+                settings.wifi_ssid.c_str(), settings.bambuddy_url.c_str(),
+                (unsigned) timeout_s);
   return true;
 }
