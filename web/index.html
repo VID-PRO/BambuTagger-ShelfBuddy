@@ -313,7 +313,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
             <div class="page-header-copy">
               <div class="eyebrow">Übersicht · ShelfBuddy</div>
               <h1 class="page-title">Regal-<span class="accent">Belegung</span> auf einen Blick</h1>
-              <p class="page-lead">Der WT32-SC01 Plus zeigt die Bambuddy-Lagerorte eines Regals im Portrait-Format: ein Display pro Regal, die Farbkreise zeigen die zugeordneten Spulen.</p>
+              <p class="page-lead">Der WT32-SC01 Plus zeigt die Bambuddy-Lagerorte eines Regals im Portrait-Format: ein Display pro Regal, Wischen wechselt das Regal, die Farbkreise zeigen die zugeordneten Spulen.</p>
             </div>
           </div>
 
@@ -351,7 +351,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
               <div>
                 <div class="eyebrow">Live-Vorschau</div>
                 <h2 class="card-title">Aktuelles Regal</h2>
-                <p class="card-sub">So sieht das konfigurierte Regal auf dem Display aus (Portrait 320×480, ein Display pro Regal).</p>
+                <p class="card-sub">So sieht das Startregal auf dem Display aus (Portrait 320×480, Wischen wechselt das Regal).</p>
               </div>
               <div class="card-action"><a class="btn btn-outline btn-sm" href="#/shelves">Alle Regale</a></div>
             </div>
@@ -435,10 +435,10 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
                   <p class="card-sub">Wie lange ein gescannter Spool auf dem Display markiert bleibt, bevor die Hervorhebung automatisch verschwindet.</p>
                 </div>
               </div>
-              <div class="field" style="max-width:280px">
+              <div class="field" style="max-width:320px">
                 <label class="field-label" for="shelfName">Regal Name</label>
-                <input class="input" type="text" id="shelfName" maxlength="64" placeholder="z. B. Billy-01">
-                <p class="field-hint">Name des obersten Bambuddy-Lagerorts (Regal). Leer = erstes Regal.</p>
+                <select class="input" id="shelfName"></select>
+                <p class="field-hint">Startregal aus Bambuddy auswählen. „Erstes Regal“ = automatisch. Ist das Regal voll, wird das nächste Regal mit freien Plätzen angezeigt.</p>
               </div>
               <div class="field" style="max-width:280px;margin-bottom:0">
                 <label class="field-label" for="timeoutS">Timeout (Sekunden)</label>
@@ -538,7 +538,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
                 </div>
               </div>
             </div>
-            <div class="preview-note">Display-Vorschau 320×480 · zeigt das konfigurierte Regal, Swipe nach unten öffnet die Einstellungen.</div>
+            <div class="preview-note">Display-Vorschau 320×480 · Startregal konfigurierbar, Swipe links/rechts wechselt das Regal, Swipe nach unten öffnet die Einstellungen.</div>
           </div>
         </div>
       </aside>
@@ -558,6 +558,7 @@ const ROUTES = ['overview', 'shelves', 'settings', 'system'];
 let shelves = [];
 let shelfIndex = 0;
 let configuredShelf = '';
+let shelfOptionsSignature = '';
 
 function parseRoute() {
   const raw = (location.hash || '#/').replace(/^#\/?/, '').split('?')[0].toLowerCase();
@@ -692,31 +693,34 @@ function renderShelfViews() {
   $('railShelf').textContent = sh.name || sh.path || '–';
   $('railFilled').textContent = `${filled} / ${slots.length}`;
 
-  // Display preview (320x480 grid, positioned by Row/Col) – one display per shelf
+  // Display preview (320x480 grid, positioned by Row/Col), start shelf = configured shelf
   const wantedShelf = configuredShelf.trim().toLowerCase();
-  let disp = shelves.find(sh => {
-    if (!wantedShelf) return true;
-    return (sh.name || '').trim().toLowerCase() === wantedShelf || (sh.path || '').trim().toLowerCase() === wantedShelf;
+  let startIdx = shelves.findIndex(sh => wantedShelf &&
+    ((sh.name || '').trim().toLowerCase() === wantedShelf || (sh.path || '').trim().toLowerCase() === wantedShelf));
+  if (startIdx < 0) startIdx = 0;
+  const shelfHasFree = sh => (sh.slots || []).some(s => {
+    const sw = (s.swatches || []).length;
+    const cap = Number(s.max_spools) || 0;
+    return cap > 0 ? sw < cap : sw === 0;
   });
-  if (!disp && !wantedShelf) disp = shelves[0];
-  if (!disp) {
-    $('dispName').textContent = configuredShelf || 'Shelf';
-    $('dispPage').textContent = '';
-    $('dispSub').textContent = 'Shelf not found';
-    $('dispGrid').innerHTML = '';
-    $('dispHint').textContent = 'Swipe down: Settings';
-    return;
+  let dispIdx = startIdx;
+  if (!shelfHasFree(shelves[startIdx])) {
+    for (let off = 1; off < shelves.length; off++) {
+      const idx = (startIdx + off) % shelves.length;
+      if (shelfHasFree(shelves[idx])) { dispIdx = idx; break; }
+    }
   }
+  const disp = shelves[dispIdx];
   const dslots = disp.slots || [];
   const dfilled = dslots.filter(s => (s.swatches || []).length > 0).length;
   $('dispName').textContent = disp.name || disp.path || 'Shelf';
-  $('dispPage').textContent = '';
+  $('dispPage').textContent = `${dispIdx + 1} / ${shelves.length}`;
   $('dispSub').textContent = `${dfilled} / ${dslots.length} filled`;
   const dgrid = computeGrid(dslots);
   $('dispGrid').style.gridTemplateColumns = `repeat(${dgrid.cols}, minmax(0, 1fr))`;
   $('dispGrid').style.gridTemplateRows = `repeat(${dgrid.rows}, minmax(0, 1fr))`;
   $('dispGrid').innerHTML = dslots.map((slot, i) => dispTileHtml(slot, dgrid.cells[i])).join('');
-  $('dispHint').textContent = 'Swipe down: Settings';
+  $('dispHint').textContent = shelves.length <= 1 ? 'Swipe down: Settings' : 'Swipe down: Settings · Swipe left/right: Shelf';
 }
 
 async function refreshStatus() {
@@ -775,11 +779,36 @@ async function refreshStatus() {
   }
 }
 
+function populateShelfSelect(selected) {
+  const sel = $('shelfName');
+  const current = selected !== undefined ? selected : (sel.value || configuredShelf || '');
+  const signature = shelves.map(sh => sh.name || sh.path || '').join('\u0001');
+  sel.innerHTML = '<option value="">Erstes Regal (automatisch)</option>';
+  shelves.forEach(sh => {
+    const name = sh.name || sh.path || '';
+    if (!name) return;
+    const opt = document.createElement('option');
+    opt.value = name;
+    opt.textContent = name;
+    sel.appendChild(opt);
+  });
+  if (current && !Array.from(sel.options).some(o => o.value === current)) {
+    const opt = document.createElement('option');
+    opt.value = current;
+    opt.textContent = current + ' (nicht in Bambuddy gefunden)';
+    sel.appendChild(opt);
+  }
+  sel.value = current;
+  shelfOptionsSignature = signature;
+}
+
 async function refreshShelves() {
   try {
     const d = await getJson('/api/shelves');
     shelves = d.shelves || [];
     if (shelfIndex >= shelves.length) shelfIndex = Math.max(0, shelves.length - 1);
+    const signature = shelves.map(sh => sh.name || sh.path || '').join('\u0001');
+    if (signature !== shelfOptionsSignature) populateShelfSelect();
     renderShelfViews();
     $('shelfMsg').textContent = d.error ? ('Fehler: ' + d.error) : '';
   } catch (e) {
@@ -797,7 +826,7 @@ async function loadSettings() {
     $('passState').textContent = s.wifi_password_set ? '· gesetzt' : '· nicht gesetzt';
     $('keyState').textContent = s.bambuddy_api_key_set ? '· gesetzt' : '· nicht gesetzt';
     configuredShelf = s.shelf_name || '';
-    $('shelfName').value = configuredShelf;
+    populateShelfSelect(configuredShelf);
     $('timeoutS').value = s.highlight_timeout_s ?? 10;
     renderShelfViews();
   } catch (e) {
@@ -848,7 +877,7 @@ $('formSettings').onsubmit = async (ev) => {
   const payload = {
     wifi_ssid: $('wifiSsid').value.trim(),
     bambuddy_url: $('bambuddyUrl').value.trim(),
-    shelf_name: $('shelfName').value.trim(),
+    shelf_name: $('shelfName').value,
     highlight_timeout_s: timeoutValue
   };
   const pass = $('wifiPass').value;

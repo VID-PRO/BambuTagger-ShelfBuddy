@@ -358,41 +358,43 @@ static void buildShelves(const std::vector<LocationRec> &locations,
   out = std::move(shelves);
 }
 
-// First free location in the configured shelf (or first shelf when unset).
-static int findFreeLocationForShelf(const std::string &configured,
-                                    bool &shelf_found, bool &shelf_full) {
+// First free location in the configured shelf; if that shelf is full, search
+// the following shelves (wrapping around) for the next shelf with a free slot.
+static int findFreeLocationForShelf(const std::string &configured, bool &shelf_found) {
   shelf_found = false;
-  shelf_full = false;
   if (s_mutex == nullptr) return 0;
   const std::string want = trimSpaces(configured);
   int result = 0;
   xSemaphoreTake(s_mutex, portMAX_DELAY);
-  int idx = -1;
+  int start = -1;
   if (!s_shelves.empty()) {
     if (want.empty()) {
-      idx = 0;
+      start = 0;
     } else {
       for (int i = 0; i < (int) s_shelves.size(); i++) {
         if (equalsIgnoreCase(trimSpaces(s_shelves[i].name), want) ||
             equalsIgnoreCase(trimSpaces(s_shelves[i].path), want)) {
-          idx = i;
+          start = i;
           break;
         }
       }
     }
   }
-  if (idx >= 0) {
+  if (start >= 0) {
     shelf_found = true;
-    for (const auto &slot : s_shelves[idx].slots) {
-      const int capacity = slot.max_spools;
-      const bool free = capacity > 0 ? ((int) slot.swatches.size() < capacity)
-                                     : slot.swatches.empty();
-      if (free) {
-        result = slot.location_id;
-        break;
+    const int n = (int) s_shelves.size();
+    for (int off = 0; off < n && result <= 0; off++) {
+      const ShelfPage &sh = s_shelves[(start + off) % n];
+      for (const auto &slot : sh.slots) {
+        const int capacity = slot.max_spools;
+        const bool free = capacity > 0 ? ((int) slot.swatches.size() < capacity)
+                                       : slot.swatches.empty();
+        if (free) {
+          result = slot.location_id;
+          break;
+        }
       }
     }
-    if (result <= 0) shelf_full = true;
   }
   xSemaphoreGive(s_mutex);
   return result;
@@ -456,11 +458,12 @@ static void handleTagScan(const std::string &uid) {
   }
 
   // Scanned spool has no location yet: automatically use the first free slot
-  // in the shelf this display is assigned to.
+  // in the shelf this display is assigned to; if that shelf is full, use the
+  // next shelf with free slots.
   if (st.found && st.location_id <= 0) {
     const ShelfSettings cfg = settingsGet();
-    bool shelf_found = false, shelf_full = false;
-    const int free_loc = findFreeLocationForShelf(cfg.shelf_name, shelf_found, shelf_full);
+    bool shelf_found = false;
+    const int free_loc = findFreeLocationForShelf(cfg.shelf_name, shelf_found);
     if (free_loc > 0) {
       const std::string spool_path =
           "/api/v1/inventory/spools/" + std::to_string(st.spool_id);
@@ -478,9 +481,9 @@ static void handleTagScan(const std::string &uid) {
         st.error = assign_err.empty() ? "assign failed" : assign_err;
         st.message = "Assign failed";
       }
-    } else if (shelf_full) {
+    } else if (shelf_found) {
       st.message = "No free slot";
-    } else if (!shelf_found) {
+    } else {
       st.message = "Shelf not found";
     }
   }

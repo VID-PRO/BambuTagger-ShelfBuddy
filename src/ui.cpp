@@ -43,6 +43,7 @@ lv_obj_t *s_hint = nullptr;
 lv_obj_t *s_icon_wifi = nullptr;
 lv_obj_t *s_icon_buddy = nullptr;
 std::string s_shelf_setting;
+int s_index = -1;
 uint32_t s_seen_generation = 0xFFFFFFFFu;
 uint32_t s_seen_scan_rev = 0xFFFFFFFFu;
 
@@ -68,6 +69,9 @@ uint32_t s_reboot_at = 0;
 uint32_t s_highlight_timeout_ms = 10000;
 
 // ---- On-screen keyboard -----------------------------------------------------
+lv_obj_t *s_shelf_modal = nullptr;
+lv_obj_t *s_shelf_list = nullptr;
+std::vector<std::string> s_shelf_choice_values;
 lv_obj_t *s_kb_modal = nullptr;
 lv_obj_t *s_kb_title = nullptr;
 lv_obj_t *s_kb_ta = nullptr;
@@ -214,7 +218,7 @@ bool equalsIgnoreCase(const std::string &a, const std::string &b) {
   return true;
 }
 
-// One display per shelf: find the configured top-level shelf (empty = first).
+// Find the configured start shelf (empty = first).
 int findConfiguredShelfIndex(const std::vector<ShelfPage> &shelves,
                              const std::string &configured) {
   if (shelves.empty()) return -1;
@@ -227,6 +231,32 @@ int findConfiguredShelfIndex(const std::vector<ShelfPage> &shelves,
   }
   return -1;
 }
+
+bool slotHasFreeSpace(const ShelfSlot &slot) {
+  const int capacity = slot.max_spools;
+  return capacity > 0 ? ((int) slot.swatches.size() < capacity) : slot.swatches.empty();
+}
+
+bool shelfHasFreeSlot(const ShelfPage &shelf) {
+  for (const auto &slot : shelf.slots) {
+    if (slotHasFreeSpace(slot)) return true;
+  }
+  return false;
+}
+
+// Pick a shelf with free slots, starting at the configured shelf and wrapping.
+int findShelfWithFreeSlot(const std::vector<ShelfPage> &shelves, int start) {
+  const int n = (int) shelves.size();
+  if (n == 0) return -1;
+  if (start < 0 || start >= n) start = 0;
+  for (int off = 0; off < n; off++) {
+    const int idx = (start + off) % n;
+    if (shelfHasFreeSlot(shelves[idx])) return idx;
+  }
+  return start;
+}
+
+void focusLocation(int location_id);
 
 std::string masked(const std::string &value) {
   if (value.empty()) return "(empty)";
@@ -307,6 +337,30 @@ void updateFieldLabels() {
 
 void renderShelf();
 
+void switchShelf(int delta) {
+  ShelfState snap = shelfApiSnapshot();
+  const int n = (int) snap.shelves.size();
+  if (n <= 1) return;
+  if (s_index < 0) s_index = 0;
+  int idx = s_index + delta;
+  if (idx >= n) idx = 0;
+  if (idx < 0) idx = n - 1;
+  s_index = idx;
+  renderShelf();
+}
+
+void focusLocation(int location_id) {
+  ShelfState snap = shelfApiSnapshot();
+  for (int si = 0; si < (int) snap.shelves.size(); si++) {
+    for (const auto &slot : snap.shelves[si].slots) {
+      if (slot.location_id == location_id) {
+        s_index = si;
+        return;
+      }
+    }
+  }
+}
+
 void slotClickCb(lv_event_t *e) {
   const int location_id = (int) (intptr_t) lv_event_get_user_data(e);
   if (location_id <= 0) return;
@@ -340,22 +394,19 @@ void renderShelf() {
     return;
   }
 
-  const int shelf_idx = findConfiguredShelfIndex(snap.shelves, s_shelf_setting);
-  if (shelf_idx < 0) {
-    const std::string wanted = trimCopy(s_shelf_setting);
-    lv_label_set_text(s_shelf_name, wanted.empty() ? "Shelf" : wanted.c_str());
-    char sub_found[96];
-    snprintf(sub_found, sizeof(sub_found), "Shelf not found: %s", wanted.c_str());
-    lv_label_set_text(s_sub, sub_found);
-    lv_label_set_text(s_page, "");
-    showGridMessage("Configured shelf not found in Bambuddy", C_RED);
-    lv_label_set_text(s_hint, "Swipe down: Settings");
-    return;
+  const int n = (int) snap.shelves.size();
+  if (s_index < 0 || s_index >= n) {
+    int start = findConfiguredShelfIndex(snap.shelves, s_shelf_setting);
+    if (start < 0) start = 0;
+    // If the configured shelf is full, start on the next shelf with free slots.
+    s_index = findShelfWithFreeSlot(snap.shelves, start);
   }
-  const ShelfPage &sh = snap.shelves[shelf_idx];
+  const ShelfPage &sh = snap.shelves[s_index];
 
   lv_label_set_text(s_shelf_name, sh.name.c_str());
-  lv_label_set_text(s_page, "");
+  char page_buf[16];
+  snprintf(page_buf, sizeof(page_buf), "%d / %d", s_index + 1, n);
+  lv_label_set_text(s_page, page_buf);
 
   int filled = 0;
   for (const auto &slot : sh.slots) {
@@ -421,7 +472,8 @@ void renderShelf() {
   else if (scan.assigning)
     lv_label_set_text(s_hint, "Saving location...");
   else
-    lv_label_set_text(s_hint, "Swipe down: Settings");
+    lv_label_set_text(s_hint, n <= 1 ? "Swipe down: Settings"
+                                     : "Swipe down: Settings  ·  Swipe left/right: Shelf");
 
   const int m = (int) sh.slots.size();
   if (m == 0) {
@@ -685,9 +737,73 @@ void openKeyboard(int field) {
   lv_obj_move_foreground(s_kb_modal);
 }
 
+void closeShelfPicker() {
+  if (s_shelf_modal != nullptr) lv_obj_add_flag(s_shelf_modal, LV_OBJ_FLAG_HIDDEN);
+}
+
+void shelfPickCb(lv_event_t *e) {
+  const int idx = (int) (intptr_t) lv_event_get_user_data(e);
+  if (idx >= 0 && idx < (int) s_shelf_choice_values.size()) {
+    s_draft[4] = s_shelf_choice_values[idx];
+    updateFieldLabels();
+  }
+  closeShelfPicker();
+}
+
+void openShelfPicker() {
+  if (s_shelf_modal == nullptr || s_shelf_list == nullptr) return;
+  if (s_kb_modal != nullptr) lv_obj_add_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
+  s_kb_field = -1;
+  lv_obj_clean(s_shelf_list);
+  s_shelf_choice_values.clear();
+
+  const std::string current = trimCopy(s_draft[4]);
+  auto addChoice = [&](const std::string &value, const std::string &label,
+                       bool selected) {
+    const size_t idx = s_shelf_choice_values.size();
+    s_shelf_choice_values.push_back(value);
+    lv_obj_t *btn = makeBox(s_shelf_list, 0, 0, 264, 34,
+                            selected ? 0x1E3A32 : C_KEY, 7, 1,
+                            selected ? C_ACCENT : C_KEY_BRD);
+    lv_obj_set_width(btn, lv_pct(100));
+    lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(btn, shelfPickCb, LV_EVENT_CLICKED,
+                        (void *) (intptr_t) idx);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(selected ? 0x2A443B : 0x4C4C4C),
+                              LV_STATE_PRESSED);
+    lv_obj_t *lbl = makeLabel(btn, 9, 7, 246, 18, label.c_str(),
+                              &lv_font_montserrat_14, C_TEXT);
+    lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
+  };
+
+  addChoice("", "(first shelf)", current.empty());
+  ShelfState snap = shelfApiSnapshot();
+  bool current_found = current.empty();
+  for (const auto &sh : snap.shelves) {
+    if (sh.name.empty()) continue;
+    const bool selected = equalsIgnoreCase(trimCopy(sh.name), current);
+    if (selected) current_found = true;
+    addChoice(sh.name, sh.name, selected);
+  }
+  if (!current_found) addChoice(current, current + " (not found)", true);
+  if (snap.shelves.empty()) {
+    lv_obj_t *lbl = makeLabel(
+        s_shelf_list, 4, 8, 260, 44,
+        snap.loaded ? "No shelves found in Bambuddy" : "Loading shelves from Bambuddy...",
+        &lv_font_montserrat_12, C_MUTED);
+    lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
+  }
+
+  lv_obj_remove_flag(s_shelf_modal, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(s_shelf_modal);
+}
+
 void fieldClickCb(lv_event_t *e) {
   const int field = (int) (intptr_t) lv_event_get_user_data(e);
-  openKeyboard(field);
+  if (field == 4)
+    openShelfPicker();
+  else
+    openKeyboard(field);
 }
 
 // ---- Settings page ----------------------------------------------------------
@@ -703,6 +819,7 @@ void openSettings() {
 void closeSettings() {
   if (s_settings == nullptr) return;
   if (s_kb_modal != nullptr) lv_obj_add_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
+  if (s_shelf_modal != nullptr) lv_obj_add_flag(s_shelf_modal, LV_OBJ_FLAG_HIDDEN);
   s_kb_field = -1;
   lv_obj_add_flag(s_settings, LV_OBJ_FLAG_HIDDEN);
 }
@@ -866,6 +983,44 @@ void buildSettingsPage() {
 
   buildKeyboard(card);
   lv_obj_add_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
+
+  // Shelf picker modal (list of shelves loaded from Bambuddy).
+  s_shelf_modal = makeBox(s_root, 0, 0, LCD_WIDTH, LCD_HEIGHT, 0x000000, 0);
+  lv_obj_set_style_bg_opa(s_shelf_modal, LV_OPA_50, 0);
+  lv_obj_add_flag(s_shelf_modal, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(
+      s_shelf_modal,
+      [](lv_event_t *e) {
+        if (lv_event_get_target(e) != s_shelf_modal) return;
+        closeShelfPicker();
+      },
+      LV_EVENT_CLICKED, nullptr);
+
+  lv_obj_t *shelf_card = makeBox(s_shelf_modal, 10, 62, 300, 360, 0x2D2D2D, 12, 2, 0x3D3D3D);
+  lv_obj_t *shelf_title = makeLabel(shelf_card, 12, 12, 190, 20, "Select shelf",
+                                    &lv_font_montserrat_16, C_ACCENT);
+  lv_label_set_long_mode(shelf_title, LV_LABEL_LONG_DOT);
+  lv_obj_t *shelf_close = makeBox(shelf_card, 240, 8, 48, 26, C_KEY, 6, 1, C_KEY_BRD);
+  lv_obj_add_flag(shelf_close, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(shelf_close, [](lv_event_t *e) { (void) e; closeShelfPicker(); },
+                      LV_EVENT_CLICKED, nullptr);
+  lv_obj_t *shelf_close_lbl = makeLabel(shelf_close, 0, 5, 48, 16, "Close",
+                                        &lv_font_montserrat_12, C_TEXT);
+  lv_obj_set_style_text_align(shelf_close_lbl, LV_TEXT_ALIGN_CENTER, 0);
+
+  s_shelf_list = makeBox(shelf_card, 10, 42, 280, 278, 0x1A1A1A, 8, 1, 0x3D3D3D);
+  lv_obj_set_style_pad_all(s_shelf_list, 4, 0);
+  lv_obj_set_style_pad_row(s_shelf_list, 4, 0);
+  lv_obj_set_flex_flow(s_shelf_list, LV_FLEX_FLOW_COLUMN);
+  lv_obj_add_flag(s_shelf_list, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(s_shelf_list, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(s_shelf_list, LV_SCROLLBAR_MODE_AUTO);
+
+  lv_obj_t *shelf_hint = makeLabel(shelf_card, 0, 330, 300, 16,
+                                   "Tap a shelf, then Save & Restart",
+                                   &lv_font_montserrat_12, C_DIM);
+  lv_obj_set_style_text_align(shelf_hint, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_add_flag(s_shelf_modal, LV_OBJ_FLAG_HIDDEN);
 }
 
 }  // namespace
@@ -905,7 +1060,13 @@ void uiBegin() {
         lv_indev_t *indev = lv_indev_active();
         if (indev == nullptr) return;
         const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
-        if (dir == LV_DIR_BOTTOM) {
+        if (dir == LV_DIR_LEFT) {
+          lv_indev_wait_release(indev);
+          switchShelf(1);
+        } else if (dir == LV_DIR_RIGHT) {
+          lv_indev_wait_release(indev);
+          switchShelf(-1);
+        } else if (dir == LV_DIR_BOTTOM) {
           lv_indev_wait_release(indev);
           openSettings();
         }
@@ -983,6 +1144,7 @@ void uiLoop() {
   }
   if (scan.revision != s_seen_scan_rev) {
     s_seen_scan_rev = scan.revision;
+    if (scan.found && scan.location_id > 0) focusLocation(scan.location_id);
     need_render = true;
   }
   const ShelfStatus st = shelfApiStatus();
