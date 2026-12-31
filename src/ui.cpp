@@ -14,6 +14,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 namespace {
@@ -149,9 +150,79 @@ void showGridMessage(const char *text, uint32_t color) {
   lv_obj_remove_flag(lbl, LV_OBJ_FLAG_CLICKABLE);
 }
 
+// Parse the common Row/Col location name variants:
+//   "Row 1 Col 1", "R1 C1", "R1C1", "Row1, Col1", "r 1 c 1", "1/1", ...
+// Returns 1-based row/col.
+bool parseRowColRaw(const std::string &name, int &row_out, int &col_out) {
+  const size_t n = name.size();
+  size_t i = 0;
+
+  auto skip_sep = [&]() {
+    while (i < n) {
+      const unsigned char ch = static_cast<unsigned char>(name[i]);
+      if (std::isspace(ch) || ch == ',' || ch == ':' || ch == '-' || ch == '_' ||
+          ch == '/' || ch == '.')
+        i++;
+      else
+        break;
+    }
+  };
+  auto starts_with_ci = [&](const char *word) {
+    const size_t len = strlen(word);
+    if (i + len > n) return false;
+    for (size_t k = 0; k < len; k++) {
+      if (std::tolower(static_cast<unsigned char>(name[i + k])) !=
+          std::tolower(static_cast<unsigned char>(word[k])))
+        return false;
+    }
+    return true;
+  };
+  auto read_number = [&](int &out) -> bool {
+    if (i >= n || !std::isdigit(static_cast<unsigned char>(name[i]))) return false;
+    long value = 0;
+    while (i < n && std::isdigit(static_cast<unsigned char>(name[i]))) {
+      value = value * 10 + (name[i] - '0');
+      if (value > 10000) return false;
+      i++;
+    }
+    out = static_cast<int>(value);
+    return out > 0;
+  };
+
+  skip_sep();
+  if (i >= n) return false;
+  if (starts_with_ci("row")) {
+    i += 3;
+    skip_sep();
+  } else if (std::tolower(static_cast<unsigned char>(name[i])) == 'r') {
+    i++;
+    skip_sep();
+  }
+  int r = 0;
+  if (!read_number(r)) return false;
+  skip_sep();
+  if (starts_with_ci("column")) {
+    i += 6;
+    skip_sep();
+  } else if (starts_with_ci("col")) {
+    i += 3;
+    skip_sep();
+  } else if (i < n && std::tolower(static_cast<unsigned char>(name[i])) == 'c') {
+    i++;
+    skip_sep();
+  }
+  int c = 0;
+  if (!read_number(c)) return false;
+  skip_sep();
+  if (i != n) return false;
+  row_out = r;
+  col_out = c;
+  return true;
+}
+
 std::string compactName(const std::string &name) {
   int r = 0, c = 0;
-  if (sscanf(name.c_str(), "Row %d Col %d", &r, &c) == 2) {
+  if (parseRowColRaw(name, r, c)) {
     char b[24];
     snprintf(b, sizeof(b), "R%d C%d", r, c);
     return std::string(b);
@@ -161,12 +232,10 @@ std::string compactName(const std::string &name) {
 
 bool parseRowCol(const std::string &name, int &row, int &col) {
   int r = 0, c = 0;
-  if (sscanf(name.c_str(), "Row %d Col %d", &r, &c) == 2 && r > 0 && c > 0) {
-    row = r - 1;
-    col = c - 1;
-    return true;
-  }
-  return false;
+  if (!parseRowColRaw(name, r, c)) return false;
+  row = r - 1;
+  col = c - 1;
+  return true;
 }
 
 GridLayout layoutSlots(const std::vector<ShelfSlot> &slots) {

@@ -601,16 +601,21 @@ function escapeHtml(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 function hexColor(rgb) { return '#' + (Number(rgb) >>> 0).toString(16).padStart(6, '0'); }
+function parseRowCol(name) {
+  const s = String(name || '').trim();
+  if (!s) return null;
+  const m = /^(?:(?:row|r)\s*[,.:_\/-]?\s*)?(\d+)\s*[,.:_\/\s-]*\s*(?:(?:column|col|c)\s*[,.:_\/-]?\s*)?(\d+)$/i.exec(s);
+  if (!m) return null;
+  const r = Number(m[1]), c = Number(m[2]);
+  return (r > 0 && c > 0) ? { r, c } : null;
+}
 function compactName(name) {
-  const m = /^Row\s+(\d+)\s+Col\s+(\d+)$/.exec(name || '');
-  return m ? `R${m[1]} C${m[2]}` : (name || '?');
+  const p = parseRowCol(name);
+  return p ? `R${p.r} C${p.c}` : (name || '?');
 }
 function computeGrid(slots) {
   const n = slots.length;
-  const parsed = slots.map(s => {
-    const m = /^Row\s+(\d+)\s+Col\s+(\d+)$/i.exec(s.name || '');
-    return m ? { r: Number(m[1]), c: Number(m[2]) } : null;
-  });
+  const parsed = slots.map(s => parseRowCol(s.name));
   if (n > 0 && parsed.every(Boolean)) {
     let rows = 0, cols = 0;
     parsed.forEach(p => { rows = Math.max(rows, p.r); cols = Math.max(cols, p.c); });
