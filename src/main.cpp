@@ -12,6 +12,7 @@
 #include "settings.h"
 #include "ui.h"
 #include "web_server.h"
+#include "wifi_portal.h"
 
 namespace {
 bool s_ota_started = false;
@@ -28,13 +29,9 @@ void setup() {
   const ShelfSettings cfg = settingsGet();
   Serial.printf("Bambuddy: %s\n", cfg.bambuddy_url.c_str());
 
+  wifiPortalBegin();
   displayInit();
   uiBegin();
-
-  WiFi.mode(WIFI_STA);
-  WiFi.setHostname(SHELFBUDDY_HOSTNAME);
-  WiFi.setSleep(false);
-  WiFi.begin(cfg.wifi_ssid.c_str(), cfg.wifi_password.c_str());
 
   shelfApiBegin();
   rfidBegin();
@@ -48,6 +45,8 @@ void loop() {
     lv_tick_inc(now - s_last_tick_ms);
     s_last_tick_ms = now;
   }
+
+  wifiPortalLoop();
 
   if (!s_ota_started && WiFi.status() == WL_CONNECTED) {
     if (!MDNS.begin(SHELFBUDDY_HOSTNAME)) {

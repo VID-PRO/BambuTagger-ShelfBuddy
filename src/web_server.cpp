@@ -4,6 +4,7 @@
 #include "ota.h"
 #include "settings.h"
 #include "web_assets.h"
+#include "wifi_portal.h"
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -77,7 +78,7 @@ void handleStatus() {
     }
   }
 
-  StaticJsonDocument<1536> doc;
+  StaticJsonDocument<2048> doc;
   doc["version"] = SHELFBUDDY_VERSION;
   doc["uptime_s"] = (uint32_t) (millis() / 1000);
   doc["hostname"] = SHELFBUDDY_HOSTNAME;
@@ -85,6 +86,11 @@ void handleStatus() {
   doc["wifi_ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : String("");
   doc["ip"] = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("");
   doc["rssi"] = WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0;
+  const bool ap_active = wifiPortalApActive();
+  doc["ap_active"] = ap_active;
+  doc["ap_ssid"] = SHELFBUDDY_AP_SSID;
+  doc["ap_password"] = SHELFBUDDY_AP_PASSWORD;
+  doc["ap_ip"] = ap_active ? WiFi.softAPIP().toString() : String("");
   doc["heap_free"] = ESP.getFreeHeap();
   doc["psram_free"] = ESP.getFreePsram();
   doc["shelf_count"] = (int) snap.shelves.size();

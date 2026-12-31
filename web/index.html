@@ -387,6 +387,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
               <p class="page-lead">WiFi, Bambuddy-Verbindung, Regal Name und Hervorhebungs-Timeout werden im Flash (NVS) gespeichert. Dieselben Einstellungen stehen auf dem Touchscreen unter <b>Settings</b> (nach unten wischen) bereit.</p>
             </div>
           </div>
+          <div id="apNotice" class="hint-box hidden" style="margin-bottom:18px"></div>
           <form id="formSettings" autocomplete="off">
             <div class="two-col">
               <div class="card">
@@ -755,6 +756,15 @@ async function refreshStatus() {
   try {
     const s = await getJson('/api/status');
     lastStatus = s;
+    const apNotice = $('apNotice');
+    if (apNotice) {
+      if (s.ap_active) {
+        apNotice.classList.remove('hidden');
+        apNotice.innerHTML = '<b>WLAN-Setup-AP aktiv:</b> SSID <code>' + escapeHtml(s.ap_ssid || '') + '</code> · Passwort <code>' + escapeHtml(s.ap_password || '') + '</code>' + (s.ap_ip ? ' · <code>http://' + escapeHtml(s.ap_ip) + '/</code>' : '');
+      } else {
+        apNotice.classList.add('hidden');
+      }
+    }
     const wifiOk = !!s.wifi_connected;
     const buddyOk = !!s.bambuddy_connected;
     const buddyLoaded = !!s.bambuddy_loaded;
@@ -797,6 +807,8 @@ async function refreshStatus() {
     $('sysError').textContent = s.buddy_error || '–';
     renderRail(s);
   } catch (e) {
+    const apNotice = $('apNotice');
+    if (apNotice) apNotice.classList.add('hidden');
     $('sideDot').className = 'conn-dot is-off';
     $('sideTitle').textContent = 'ShelfBuddy nicht erreichbar';
     $('sideSub').textContent = 'Verbindung wird wiederhergestellt…';

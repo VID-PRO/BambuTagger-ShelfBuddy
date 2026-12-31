@@ -3,6 +3,7 @@
 #include "config.h"
 #include "ota.h"
 #include "settings.h"
+#include "wifi_portal.h"
 #include "logo_small.h"
 
 #include <Arduino.h>
@@ -48,6 +49,7 @@ std::string s_shelf_setting;
 int s_index = -1;
 uint32_t s_seen_generation = 0xFFFFFFFFu;
 uint32_t s_seen_scan_rev = 0xFFFFFFFFu;
+uint32_t s_seen_wifi_gen = 0xFFFFFFFFu;
 
 struct SlotCell {
   int row;
@@ -389,6 +391,8 @@ void updateNetStatus() {
   if (WiFi.status() == WL_CONNECTED) {
     const String ip = WiFi.localIP().toString();
     snprintf(buf, sizeof(buf), "WiFi: %s  (%s)", WiFi.SSID().c_str(), ip.c_str());
+  } else if (wifiPortalApActive()) {
+    snprintf(buf, sizeof(buf), "AP: %s / %s", SHELFBUDDY_AP_SSID, SHELFBUDDY_AP_PASSWORD);
   } else {
     snprintf(buf, sizeof(buf), "WiFi: not connected");
   }
@@ -454,7 +458,10 @@ void renderShelf() {
   if (!snap.loaded) {
     lv_label_set_text(s_shelf_name, "ShelfBuddy");
     lv_label_set_text(s_page, "");
-    if (snap.error.empty()) {
+    if (wifiPortalApActive()) {
+      lv_label_set_text(s_sub, "AP: " SHELFBUDDY_AP_SSID " / " SHELFBUDDY_AP_PASSWORD);
+      showGridMessage("Join WiFi AP and open http://192.168.4.1", C_AMBER);
+    } else if (snap.error.empty()) {
       lv_label_set_text(s_sub, "Loading...");
       showGridMessage("Connecting to Bambuddy...", C_MUTED);
     } else {
@@ -545,6 +552,10 @@ void renderShelf() {
     }
   } else {
     snprintf(sub_buf, sizeof(sub_buf), "%d / %d filled", filled, (int) sh.slots.size());
+  }
+  if (wifiPortalApActive() && !scan.has_tag) {
+    snprintf(sub_buf, sizeof(sub_buf), "AP: %s / %s", SHELFBUDDY_AP_SSID,
+             SHELFBUDDY_AP_PASSWORD);
   }
   lv_label_set_text(s_sub, sub_buf);
   if (pending && !scan.assigning)
@@ -1349,6 +1360,7 @@ void uiBegin() {
   renderShelf();
   s_seen_generation = shelfApiGeneration();
   s_seen_scan_rev = shelfApiScanState().revision;
+  s_seen_wifi_gen = wifiPortalGeneration();
 }
 
 void uiLoop() {
@@ -1389,6 +1401,11 @@ void uiLoop() {
   const ShelfStatus st = shelfApiStatus();
   if (st.generation != s_seen_generation) {
     s_seen_generation = st.generation;
+    need_render = true;
+  }
+  const uint32_t wifi_gen = wifiPortalGeneration();
+  if (wifi_gen != s_seen_wifi_gen) {
+    s_seen_wifi_gen = wifi_gen;
     need_render = true;
   }
   if (need_render) renderShelf();
