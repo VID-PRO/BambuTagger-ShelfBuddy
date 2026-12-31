@@ -35,7 +35,7 @@ void wifiPortalBegin() {
   const ShelfSettings cfg = settingsGet();
   s_have_sta_config = !cfg.wifi_ssid.empty();
 
-  WiFi.mode(WIFI_AP_STA);
+  WiFi.mode(WIFI_STA);
   WiFi.setHostname(SHELFBUDDY_HOSTNAME);
   WiFi.setSleep(false);
 
@@ -68,6 +68,7 @@ void wifiPortalLoop() {
     s_disconnect_since = 0;
     if (s_ap_active) {
       WiFi.softAPdisconnect(true);
+      WiFi.mode(WIFI_STA);
       s_ap_active = false;
       s_generation++;
       Serial.println("[wifi] station connected, setup AP closed");
