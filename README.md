@@ -31,7 +31,7 @@
 | **Navigation** | Swipe **left/right** to switch shelves (wraps around); page indicator `1 / N` in the header. |
 | **Header** | Embedded BambuTagger logo, shelf name, occupied/total count and small status icons for **WiFi** and **Bambuddy** (green = connected, amber = reconnecting/stale, red = disconnected). |
 | **Settings** | Swipe **down** on the shelf view to open Settings. Configure WiFi SSID/password, Bambuddy URL and API key with the on-screen keyboard; values are stored in NVS and applied after the automatic restart. Swipe up or **Back** to close. |
-| **RFID scanning** | RC522 reader on the 8-pin I/O connector (SPI). Scan a spool tag: ShelfBuddy looks up the spool in Bambuddy (`GET /api/v1/inventory/spools/by-tag?tag_uid=…`). If the spool has a location, the display switches to its shelf page and highlights the location tile with an accent border. If the spool has no location yet, all free tiles become tappable: tapping one assigns the spool to that location (`PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}`) and highlights it. |
+| **RFID scanning** | RC522 reader on the 8-pin I/O connector (SPI). Scan a spool tag: ShelfBuddy looks up the spool in Bambuddy (`GET /api/v1/inventory/spools/by-tag?tag_uid=…`). If the spool has a location, the display switches to its shelf page and highlights the location tile with an accent border for 10 seconds. If the spool has no location yet, all free tiles become tappable: tapping one assigns the spool to that location (`PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}`) and highlights it; the highlight clears automatically after 10 seconds. |
 | **Data source** | Bambuddy internal inventory API: `GET /api/v1/inventory/locations` and `GET /api/v1/inventory/spools`, polled every 15 s in a background task. API key is sent as `X-API-Key`. |
 | **Networking** | WiFi station with DHCP hostname `bambutagger-shelfbuddy`; mDNS `bambutagger-shelfbuddy.local`; ArduinoOTA with password from `secrets.h`. |
 | **Web UI** | Embedded responsive web interface at `http://bambutagger-shelfbuddy.local/` with overview, shelves, settings, system page and a live display preview. |
@@ -156,8 +156,8 @@ With the PlatformIO CLI venv directly: `~/.platformio/penv/Scripts/pio.exe run -
 | Swipe up or **Back** (Settings) | Close Settings |
 | Tap a settings field | Open on-screen keyboard for WiFi SSID, WiFi password, Bambuddy URL or Bambuddy API key |
 | **Save & Restart** | Validate, write settings to NVS, restart the device |
-| Scan a spool tag (RC522) | Look up the spool in Bambuddy; jump to its shelf and highlight its location tile (accent border) |
-| Tap a free tile after scanning an unassigned spool | Assign the spool to that storage location in Bambuddy |
+| Scan a spool tag (RC522) | Look up the spool in Bambuddy; jump to its shelf and highlight its location tile (accent border, clears after 10 s) |
+| Tap a free tile after scanning an unassigned spool | Assign the spool to that storage location in Bambuddy (highlight clears after 10 s) |
 
 The header shows the BambuTagger logo on the left and two small status icons on the right: WiFi and Bambuddy backend. The footer shows the current filled/total count and a short gesture hint; while a scanned spool is active it shows the spool name and location / assignment prompt instead.
 

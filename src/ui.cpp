@@ -924,7 +924,12 @@ void uiLoop() {
   }
 
   bool need_render = false;
-  const ShelfScanState scan = shelfApiScanState();
+  ShelfScanState scan = shelfApiScanState();
+  if (scan.has_tag && !scan.assigning && scan.updated_ms != 0 &&
+      static_cast<uint32_t>(now - scan.updated_ms) >= RFID_HIGHLIGHT_TIMEOUT_MS) {
+    shelfApiClearScan();
+    scan = shelfApiScanState();
+  }
   if (scan.revision != s_seen_scan_rev) {
     s_seen_scan_rev = scan.revision;
     if (scan.found && scan.location_id > 0) focusLocation(scan.location_id);

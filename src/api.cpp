@@ -345,6 +345,7 @@ static void publishScanState(const ShelfScanState &next) {
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
   ShelfScanState copy = next;
   copy.revision = s_scan.revision + 1;
+  copy.updated_ms = millis();
   s_scan = std::move(copy);
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
 }
@@ -415,6 +416,7 @@ static void handleAssignLocation(int location_id) {
     s_scan.assigning = false;
     s_scan.pending_location_id = 0;
     s_scan.message = "No scanned spool";
+    s_scan.updated_ms = millis();
     s_scan.revision++;
     if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
     return;
@@ -442,6 +444,7 @@ static void handleAssignLocation(int location_id) {
       s_scan.message = "Assign failed";
       s_scan.error = error.empty() ? "assign failed" : error;
     }
+    s_scan.updated_ms = millis();
     s_scan.revision++;
   }
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
@@ -593,6 +596,7 @@ bool shelfApiAssignLocation(int location_id) {
     s_scan.pending_location_id = location_id;
     s_scan.assigned = false;
     s_scan.message = "Assigning...";
+    s_scan.updated_ms = millis();
     s_scan.revision++;
     accepted = true;
   }
@@ -620,4 +624,15 @@ ShelfScanState shelfApiScanState() {
   state = s_scan;
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
   return state;
+}
+
+void shelfApiClearScan() {
+  if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
+  if (s_scan.has_tag) {
+    ShelfScanState fresh;
+    fresh.revision = s_scan.revision + 1;
+    fresh.updated_ms = millis();
+    s_scan = std::move(fresh);
+  }
+  if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
 }

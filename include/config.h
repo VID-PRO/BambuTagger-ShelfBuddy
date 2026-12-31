@@ -46,3 +46,6 @@
 
 // RFID polling interval while the shelf view is active
 #define RFID_POLL_INTERVAL_MS 150
+
+// Highlight / scan result is cleared automatically after this time
+#define RFID_HIGHLIGHT_TIMEOUT_MS 10000

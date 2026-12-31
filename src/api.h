@@ -59,6 +59,7 @@ struct ShelfScanState {
   std::string brand;
   std::string error;
   std::string message;
+  uint32_t updated_ms = 0;     // millis() of the last scan/assignment update
 };
 
 void shelfApiBegin();
@@ -74,3 +75,6 @@ bool shelfApiAssignLocation(int location_id);
 
 // Thread-safe snapshot of the RFID scan/assignment state.
 ShelfScanState shelfApiScanState();
+
+// Clear the active scan result / highlight.
+void shelfApiClearScan();
