@@ -1,0 +1,17 @@
+# PlatformIO build artifacts
+.pio/
+build/
+.esphome/
+
+# Secrets - never commit
+secrets.yaml
+include/secrets.h
+
+# Editor / OS
+.DS_Store
+*.swp
+*~
+.vscode/
+.idea/
+__pycache__/
+*.pyc
