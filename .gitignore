@@ -7,6 +7,9 @@ build/
 secrets.yaml
 include/secrets.h
 
+# Generated version header
+include/build_version.h
+
 # Editor / OS
 .DS_Store
 *.swp

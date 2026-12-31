@@ -34,7 +34,8 @@
 | **RFID scanning** | RC522 reader on the 8-pin I/O connector (SPI). Scan a spool tag: ShelfBuddy looks up the spool in Bambuddy (`GET /api/v1/inventory/spools/by-tag?tag_uid=…`). If the spool has a location, the display switches to its shelf page and highlights the location tile with an accent border for the configured timeout (default 10 s). If the spool has no location yet, ShelfBuddy automatically assigns it to the first free storage location of the configured shelf (`PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}`); if that shelf is full, the next shelf with free slots is used and shown. The assigned tile is highlighted. If no shelf has a free slot (or the assignment fails), free tiles can still be tapped manually. |
 | **Data source** | Bambuddy internal inventory API: `GET /api/v1/inventory/locations` and `GET /api/v1/inventory/spools`, polled every 15 s in a background task. API key is sent as `X-API-Key`. |
 | **Networking** | WiFi station with DHCP hostname `bambutagger-shelfbuddy`; mDNS `bambutagger-shelfbuddy.local`; ArduinoOTA with password from `secrets.h`. |
-| **Web UI** | Embedded responsive web interface at `http://bambutagger-shelfbuddy.local/` with overview, shelves, settings, system page and a live display preview. |
+| **GitHub OTA** | Checks the latest GitHub release (`VID-PRO/BambuTagger-ShelfBuddy`), downloads `firmware.bin`, verifies its SHA-256 against `firmware.json`, writes it to the inactive OTA slot and restarts. Available in the web UI (System → Firmware-Update) and on the touchscreen (Settings → **Update** → GitHub OTA dialog with version, status and progress bar). |
+| **Web UI** | Embedded responsive web interface at `http://bambutagger-shelfbuddy.local/` with overview, shelves, settings, system page (including GitHub OTA), and a live display preview. |
 | **Hardware support** | WT32-SC01 Plus: ST7796S 320×480 8-bit 8080 parallel display, FT6336U touch, backlight PWM, 2 MB quad PSRAM; RC522 RFID reader. |
 
 ---
@@ -59,7 +60,7 @@
     </td>
     <td align="center" width="50%">
       <a href="docs/screenshots/web-system.png"><img src="docs/screenshots/web-system.png" alt="ShelfBuddy web UI system page with device information and restart" width="380"></a><br>
-      <sub><b>System</b> – Geräteinformationen, Speicher und Neustart</sub>
+      <sub><b>System</b> – Geräteinformationen, Speicher, Neustart und GitHub-OTA</sub>
     </td>
   </tr>
   <tr>
@@ -137,6 +138,7 @@ With the PlatformIO CLI venv directly: `~/.platformio/penv/Scripts/pio.exe run -
 ### 3. Use the display
 
 - The ShelfBuddy fetches the locations and spools from Bambuddy after WiFi connects.
+- GitHub OTA: open **Settings → Update** on the touchscreen (or Web UI → **System → Firmware-Update**), tap **Check GitHub**, then **Install vX** when an update is available. The device verifies the SHA-256 checksum and restarts automatically.
 - Swipe down to open **Settings**, tap **Shelf name** and pick the start shelf from the Bambuddy shelf list (or `(first shelf)`), then **Save & Restart**.
 - Swipe left/right to switch between shelves.
 - Hold a spool's RFID tag at the RC522: its location tile is highlighted and the display jumps to that shelf. If the spool has no location, it is automatically assigned to the first free slot of the configured shelf (or the next shelf with free slots if it is full).
@@ -158,6 +160,8 @@ With the PlatformIO CLI venv directly: `~/.platformio/penv/Scripts/pio.exe run -
 | Tap a settings field | Open on-screen keyboard for WiFi SSID, WiFi password, Bambuddy URL, Bambuddy API key or highlight timeout (seconds, 1–3600); **Shelf name** opens a selectable list of shelves loaded from Bambuddy |
 | Tap a shelf in the list | Select the start shelf (or `(first shelf)` for automatic selection); applied with **Save & Restart** |
 | **Save & Restart** | Validate, write settings to NVS, restart the device |
+| **Update** (Settings header) | Open the GitHub OTA dialog: shows installed/latest version, status and progress; **Check GitHub** fetches the latest release manifest, **Install vX** downloads and flashes `firmware.bin` with SHA-256 verification, then restarts automatically |
+| Web UI → System → Firmware-Update | Same GitHub OTA check/update with live percentage and status |
 | Scan a spool tag (RC522) | Look up the spool in Bambuddy; switch to its shelf and highlight its location tile (accent border, clears after the configured timeout). If the spool has no location, automatically assign it to the first free slot in the configured shelf; if that shelf is full, use and show the next shelf with free slots |
 | Tap a free tile after a failed/no automatic assignment | Manually assign the spool to that storage location in Bambuddy (highlight clears after the configured timeout) |
 
@@ -204,16 +208,35 @@ src/main.cpp            WiFi, mDNS, ArduinoOTA, main loop
 src/display.cpp/.h      LovyanGFX WT32-SC01 Plus panel + touch + LVGL integration
 src/api.cpp/.h          Bambuddy polling task, tag lookup/location assignment, shelf/location model
 src/rfid.cpp/.h         Minimal RC522 SPI driver (UID read, polling)
-src/settings.cpp/.h     NVS-backed WiFi/Bambuddy settings
-src/ui.cpp/.h           Shelf pages, raster layout, RFID highlight/assignment, Settings page, keyboard
-src/web_server.cpp/.h   HTTP server and JSON API (/api/status, /api/shelves, /api/settings, …)
+src/settings.cpp/.h     NVS-backed WiFi/Bambuddy/display settings
+src/ota.cpp/.h          GitHub release OTA (manifest, SHA-256, async download/flash)
+src/ui.cpp/.h           Shelf pages, raster layout, RFID highlight/assignment, Settings, shelf picker, OTA dialog
+src/web_server.cpp/.h   HTTP server and JSON API (/api/status, /api/shelves, /api/settings, /api/ota/…)
 src/web_assets.cpp/.h   Embedded web UI (generated from web/index.html)
 web/index.html          Web UI source (embedded via scripts/embed_web.py)
-scripts/embed_web.py    Embeds web/index.html + logo into src/web_assets.cpp/.h
+scripts/embed_web.py    Embeds web/index.html + logos/icons into src/web_assets.cpp/.h
+scripts/version.py      PlatformIO extra script: injects the version from the release tag
+scripts/make_manifest.py Creates dist/firmware.json for GitHub OTA
+.github/workflows/release.yml  Builds and attaches firmware assets to GitHub releases
 src/logo_small.c/.h     Embedded BambuTagger header logo
 src/lvgl_custom_malloc.c  LVGL allocator using internal DMA/PSRAM helpers
 docs/screenshots/       Screenshots used in this README
 ```
+
+---
+
+## GitHub Release & OTA
+
+Create and publish a GitHub release with a semantic tag (e.g. `v1.0.0`). The workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) builds the firmware with the version from the tag (via `scripts/version.py`) and attaches:
+
+| File | Purpose |
+| --- | --- |
+| `BambuTagger-ShelfBuddy.bin` | Factory image (bootloader + partitions + boot_app0 + app), flash at `0x0` with esptool |
+| `firmware.bin` | App-only image for OTA updates (written to the inactive OTA slot) |
+| `firmware.json` | OTA manifest: version, size, SHA-256, chip/board |
+| `SHA256SUMS.txt` | Checksums of all release files |
+
+The workflow can also be started manually via **Actions → Release Firmware → Run workflow**; the files are then available as a workflow artifact. The device's GitHub OTA checks `/releases/latest/download/firmware.json` and `/releases/latest/download/firmware.bin`, verifies the SHA-256 from the manifest and reboots after successful installation. Local development builds report version `1.0.0-dev` (or `<tag>-dev` from the nearest git tag).
 
 ---
 

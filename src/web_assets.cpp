@@ -180,6 +180,8 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .savebar .msg.err{color:#ff9ba6}.savebar .msg.ok{color:var(--accent)}
 .hint-box{margin-top:14px;padding:11px 13px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid var(--line);font-size:12px;line-height:1.6;color:var(--muted)}
 .hint-box b{color:var(--text-soft);font-weight:600}
+.ota-progress{height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:16px}
+.ota-progress i{display:block;height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .2s ease}
 
 /* Shelves grid */
 .tabs{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}
@@ -496,8 +498,29 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
               </div>
             </div>
           </div>
+          <div class="card" style="margin-top:22px">
+            <div class="card-head">
+              <div>
+                <div class="eyebrow">GitHub-OTA</div>
+                <h2 class="card-title">Firmware-Update</h2>
+                <p class="card-sub">Prüft das neueste Release auf GitHub (<code>VID-PRO/BambuTagger-ShelfBuddy</code>) und installiert <code>firmware.bin</code> direkt auf den ShelfBuddy.</p>
+              </div>
+              <div class="card-action"><span id="otaBadge" class="badge badge-muted"><span class="badge-dot"></span><span>Nicht geprüft</span></span></div>
+            </div>
+            <div class="kv-table">
+              <div class="kv-row"><span class="k">Installiert</span><span class="v" id="otaCurrent">–</span></div>
+              <div class="kv-row"><span class="k">Neuestes Release</span><span class="v" id="otaLatest">–</span></div>
+              <div class="kv-row full"><span class="k">Status</span><span class="v" id="otaStatus">–</span></div>
+            </div>
+            <div class="ota-progress"><i id="otaBar"></i></div>
+            <div class="btnrow">
+              <button type="button" class="btn btn-outline" id="btnOtaCheck">Release prüfen</button>
+              <button type="button" class="btn btn-primary" id="btnOtaUpdate" disabled>Update installieren</button>
+              <a class="btn btn-ghost btn-sm" id="otaReleaseLink" href="https://github.com/VID-PRO/BambuTagger-ShelfBuddy/releases/latest" target="_blank" rel="noreferrer">Release auf GitHub öffnen ↗</a>
+            </div>
+          </div>
           <div class="card">
-            <div class="hint-box"><b>OTA-Update:</b> Firmware-Updates gehen per PlatformIO/ArduinoOTA über <code>bambutagger-shelfbuddy.local</code> (Passwort aus <code>include/secrets.h</code>).</div>
+            <div class="hint-box"><b>Weitere Update-Wege:</b> Zusätzlich stehen PlatformIO/ArduinoOTA über <code>bambutagger-shelfbuddy.local</code> (Passwort aus <code>include/secrets.h</code>) und USB-Flash zur Verfügung.</div>
           </div>
         </section>
       </main>
@@ -903,6 +926,57 @@ $('formSettings').onsubmit = async (ev) => {
   }
 };
 
+let otaPollTimer = null;
+async function refreshOta() {
+  clearTimeout(otaPollTimer);
+  let busy = false;
+  try {
+    const o = await getJson('/api/ota/status');
+    busy = !!o.busy;
+    $('otaCurrent').textContent = o.current ? ('v' + o.current) : '–';
+    $('otaLatest').textContent = o.latest ? ('v' + o.latest) : '–';
+    $('otaStatus').textContent = o.status || '–';
+    const pct = Math.max(0, Math.min(100, Number(o.percent) || 0));
+    $('otaBar').style.width = pct + '%';
+    const badge = $('otaBadge');
+    let cls = 'badge-muted', txt = 'Nicht geprüft';
+    if (o.busy) { cls = 'badge-warning'; txt = pct > 0 ? ('Update ' + pct + ' %') : 'Update läuft'; }
+    else if ((o.status || '').startsWith('Error:')) { cls = 'badge-danger'; txt = 'Fehler'; }
+    else if (o.update_available) { cls = 'badge-warning'; txt = 'Update verfügbar'; }
+    else if (o.checked) { cls = 'badge-accent'; txt = 'Aktuell'; }
+    badge.className = 'badge ' + cls;
+    badge.innerHTML = '<span class="badge-dot"></span><span>' + txt + '</span>';
+    $('btnOtaCheck').disabled = !!o.busy;
+    $('btnOtaUpdate').disabled = !(o.update_available && !o.busy);
+    if (o.release_url) $('otaReleaseLink').href = o.release_url;
+  } catch (e) {
+    $('otaStatus').textContent = 'Status nicht erreichbar: ' + e.message;
+    busy = true;
+  }
+  otaPollTimer = setTimeout(refreshOta, busy ? 1000 : 4000);
+}
+$('btnOtaCheck').onclick = async () => {
+  $('btnOtaCheck').disabled = true;
+  try {
+    await getJson('/api/ota/check', { method: 'POST' });
+    refreshOta();
+  } catch (e) {
+    $('otaStatus').textContent = 'Prüfung fehlgeschlagen: ' + e.message;
+    $('btnOtaCheck').disabled = false;
+  }
+};
+$('btnOtaUpdate').onclick = async () => {
+  if (!confirm('Firmware-Update von GitHub installieren? Das Gerät startet danach neu.')) return;
+  $('btnOtaUpdate').disabled = true;
+  try {
+    await getJson('/api/ota/update', { method: 'POST' });
+    refreshOta();
+  } catch (e) {
+    $('otaStatus').textContent = 'Update fehlgeschlagen: ' + e.message;
+    $('btnOtaUpdate').disabled = false;
+  }
+};
+
 $('btnReboot').onclick = async () => {
   const msg = $('rebootMsg');
   if (!confirm('ShelfBuddy wirklich neu starten?')) return;
@@ -922,6 +996,7 @@ applyRoute();
 refreshStatus();
 refreshShelves();
 loadSettings();
+refreshOta();
 setInterval(refreshStatus, 4000);
 setInterval(refreshShelves, 5000);
 </script>

@@ -1,6 +1,7 @@
 #include "web_server.h"
 #include "api.h"
 #include "config.h"
+#include "ota.h"
 #include "settings.h"
 #include "web_assets.h"
 
@@ -257,6 +258,61 @@ void handleReboot() {
   s_restart_at = millis() + 1200;
 }
 
+void handleOtaStatus() {
+  const OtaState s = otaSnapshot();
+  StaticJsonDocument<1024> doc;
+  doc["ok"] = true;
+  doc["busy"] = s.busy;
+  doc["checked"] = s.checked;
+  doc["update_available"] = s.update_available;
+  doc["percent"] = s.percent;
+  doc["current"] = s.current_version;
+  doc["latest"] = s.latest_version;
+  doc["status"] = s.status;
+  doc["release_url"] = s.release_url;
+  sendJsonDoc(200, doc);
+}
+
+void handleOtaCheck() {
+  const OtaState s = otaSnapshot();
+  if (s.busy) {
+    sendError(409, "An update is already running");
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    sendError(409, "WiFi not connected");
+    return;
+  }
+  if (!otaStartCheck()) {
+    sendError(500, "OTA check could not be started");
+    return;
+  }
+  StaticJsonDocument<192> out;
+  out["ok"] = true;
+  out["message"] = "Checking latest GitHub release...";
+  sendJsonDoc(200, out);
+}
+
+void handleOtaUpdate() {
+  const OtaState s = otaSnapshot();
+  if (s.busy) {
+    sendError(409, "An update is already running");
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    sendError(409, "WiFi not connected");
+    return;
+  }
+  if (!otaStartUpdate()) {
+    sendError(500, "OTA update could not be started");
+    return;
+  }
+  StaticJsonDocument<192> out;
+  out["ok"] = true;
+  out["message"] = "Starting update...";
+  sendJsonDoc(200, out);
+}
+
 void handleNotFound() {
   if (s_server.uri().startsWith("/api/")) {
     sendError(404, "Not found");
@@ -278,6 +334,9 @@ void webBegin() {
   s_server.on("/api/settings", HTTP_POST, handleSettingsPost);
   s_server.on("/api/wifi/scan", HTTP_POST, handleWifiScan);
   s_server.on("/api/reboot", HTTP_POST, handleReboot);
+  s_server.on("/api/ota/status", HTTP_GET, handleOtaStatus);
+  s_server.on("/api/ota/check", HTTP_POST, handleOtaCheck);
+  s_server.on("/api/ota/update", HTTP_POST, handleOtaUpdate);
   s_server.onNotFound(handleNotFound);
   s_server.begin();
   Serial.println("[web] UI on port 80");

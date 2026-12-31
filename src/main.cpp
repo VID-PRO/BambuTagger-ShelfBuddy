@@ -7,6 +7,7 @@
 #include "api.h"
 #include "config.h"
 #include "display.h"
+#include "ota.h"
 #include "rfid.h"
 #include "settings.h"
 #include "ui.h"
@@ -23,6 +24,7 @@ void setup() {
   Serial.printf("\n=== BambuTagger ShelfBuddy %s ===\n", SHELFBUDDY_VERSION);
 
   settingsBegin();
+  otaBegin();
   const ShelfSettings cfg = settingsGet();
   Serial.printf("Bambuddy: %s\n", cfg.bambuddy_url.c_str());
 

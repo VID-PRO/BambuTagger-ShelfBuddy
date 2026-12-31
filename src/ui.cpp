@@ -1,6 +1,7 @@
 #include "ui.h"
 #include "api.h"
 #include "config.h"
+#include "ota.h"
 #include "settings.h"
 #include "logo_small.h"
 
@@ -72,6 +73,16 @@ uint32_t s_highlight_timeout_ms = 10000;
 lv_obj_t *s_shelf_modal = nullptr;
 lv_obj_t *s_shelf_list = nullptr;
 std::vector<std::string> s_shelf_choice_values;
+lv_obj_t *s_ota_modal = nullptr;
+lv_obj_t *s_ota_current_lbl = nullptr;
+lv_obj_t *s_ota_latest_lbl = nullptr;
+lv_obj_t *s_ota_status_lbl = nullptr;
+lv_obj_t *s_ota_percent_lbl = nullptr;
+lv_obj_t *s_ota_bar = nullptr;
+lv_obj_t *s_ota_check_btn = nullptr;
+lv_obj_t *s_ota_install_btn = nullptr;
+lv_obj_t *s_ota_install_lbl = nullptr;
+uint32_t s_ota_last_poll = 0;
 lv_obj_t *s_kb_modal = nullptr;
 lv_obj_t *s_kb_title = nullptr;
 lv_obj_t *s_kb_ta = nullptr;
@@ -816,10 +827,153 @@ void openSettings() {
   if (s_kb_modal != nullptr) lv_obj_move_foreground(s_kb_modal);
 }
 
+void closeOtaModal() {
+  if (s_ota_modal != nullptr) lv_obj_add_flag(s_ota_modal, LV_OBJ_FLAG_HIDDEN);
+}
+
+void updateOtaModal() {
+  if (s_ota_modal == nullptr || lv_obj_has_flag(s_ota_modal, LV_OBJ_FLAG_HIDDEN)) return;
+  const OtaState st = otaSnapshot();
+  char buf[128];
+  snprintf(buf, sizeof(buf), "v%s", st.current_version.c_str());
+  lv_label_set_text(s_ota_current_lbl, buf);
+  if (st.latest_version.empty()) {
+    lv_label_set_text(s_ota_latest_lbl, "-");
+  } else {
+    snprintf(buf, sizeof(buf), "v%s", st.latest_version.c_str());
+    lv_label_set_text(s_ota_latest_lbl, buf);
+  }
+  lv_label_set_text(s_ota_status_lbl, st.status.empty() ? "-" : st.status.c_str());
+  lv_bar_set_value(s_ota_bar, st.percent, LV_ANIM_OFF);
+  snprintf(buf, sizeof(buf), "%d %%", st.percent);
+  lv_label_set_text(s_ota_percent_lbl, buf);
+  const bool can_update = st.update_available && !st.busy;
+  lv_obj_set_style_opa(s_ota_check_btn, st.busy ? LV_OPA_50 : LV_OPA_COVER, 0);
+  lv_obj_set_style_opa(s_ota_install_btn, can_update ? LV_OPA_COVER : LV_OPA_40, 0);
+  if (st.busy) {
+    lv_label_set_text(s_ota_install_lbl, "Updating...");
+  } else if (st.update_available) {
+    snprintf(buf, sizeof(buf), "Install v%s", st.latest_version.c_str());
+    lv_label_set_text(s_ota_install_lbl, buf);
+  } else {
+    lv_label_set_text(s_ota_install_lbl, "Install Update");
+  }
+}
+
+void openOtaModal() {
+  if (s_ota_modal == nullptr) return;
+  if (s_kb_modal != nullptr) lv_obj_add_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
+  if (s_shelf_modal != nullptr) lv_obj_add_flag(s_shelf_modal, LV_OBJ_FLAG_HIDDEN);
+  s_kb_field = -1;
+  lv_obj_remove_flag(s_ota_modal, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_move_foreground(s_ota_modal);
+  const OtaState st = otaSnapshot();
+  if (!st.busy && !st.checked) otaStartCheck();
+  updateOtaModal();
+}
+
+void otaCheckCb(lv_event_t *e) {
+  (void) e;
+  otaStartCheck();
+  updateOtaModal();
+}
+
+void otaInstallCb(lv_event_t *e) {
+  (void) e;
+  const OtaState st = otaSnapshot();
+  if (!st.update_available || st.busy) return;
+  otaStartUpdate();
+  updateOtaModal();
+}
+
+void buildOtaModal() {
+  s_ota_modal = makeBox(s_root, 0, 0, LCD_WIDTH, LCD_HEIGHT, C_BG, 0);
+  lv_obj_add_flag(s_ota_modal, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(s_ota_modal, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_add_event_cb(
+      s_ota_modal,
+      [](lv_event_t *e) {
+        (void) e;
+        lv_indev_t *indev = lv_indev_active();
+        if (indev == nullptr) return;
+        if (lv_indev_get_gesture_dir(indev) == LV_DIR_TOP) {
+          lv_indev_wait_release(indev);
+          closeOtaModal();
+        }
+      },
+      LV_EVENT_GESTURE, nullptr);
+
+  makeBox(s_ota_modal, 0, 0, LCD_WIDTH, 50, C_BAR, 0);
+  lv_obj_t *back = makeBox(s_ota_modal, 8, 8, 64, 34, 0x2D2D2D, 7, 1, 0x444444);
+  lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(back, [](lv_event_t *e) { (void) e; closeOtaModal(); }, LV_EVENT_CLICKED,
+                      nullptr);
+  lv_obj_t *back_lbl = makeLabel(back, 0, 8, 64, 18, "Back", &lv_font_montserrat_14, C_TEXT);
+  lv_obj_set_style_text_align(back_lbl, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_t *title = makeLabel(s_ota_modal, 78, 13, 164, 24, "GitHub OTA",
+                              &lv_font_montserrat_20, C_ACCENT);
+  lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+  makeBox(s_ota_modal, 0, 50, LCD_WIDTH, 1, 0x333333, 0);
+
+  makeLabel(s_ota_modal, 12, 60, 296, 14, "Installed version", &lv_font_montserrat_12, C_MUTED);
+  s_ota_current_lbl = makeLabel(s_ota_modal, 12, 75, 296, 20, "", &lv_font_montserrat_16, C_TEXT);
+  makeLabel(s_ota_modal, 12, 101, 296, 14, "Latest GitHub release", &lv_font_montserrat_12,
+            C_MUTED);
+  s_ota_latest_lbl = makeLabel(s_ota_modal, 12, 116, 296, 20, "-", &lv_font_montserrat_16,
+                               C_ACCENT);
+
+  s_ota_bar = lv_bar_create(s_ota_modal);
+  lv_obj_set_pos(s_ota_bar, 10, 148);
+  lv_obj_set_size(s_ota_bar, 300, 18);
+  lv_bar_set_range(s_ota_bar, 0, 100);
+  lv_bar_set_value(s_ota_bar, 0, LV_ANIM_OFF);
+  lv_obj_set_style_bg_color(s_ota_bar, lv_color_hex(0x2D2D2D), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(s_ota_bar, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_radius(s_ota_bar, 9, LV_PART_MAIN);
+  lv_obj_set_style_border_width(s_ota_bar, 0, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(s_ota_bar, lv_color_hex(C_ACCENT), LV_PART_INDICATOR);
+  lv_obj_set_style_bg_opa(s_ota_bar, LV_OPA_COVER, LV_PART_INDICATOR);
+  lv_obj_set_style_radius(s_ota_bar, 9, LV_PART_INDICATOR);
+
+  s_ota_percent_lbl = makeLabel(s_ota_modal, 10, 170, 300, 16, "0 %", &lv_font_montserrat_12,
+                                C_MUTED);
+  lv_obj_set_style_text_align(s_ota_percent_lbl, LV_TEXT_ALIGN_CENTER, 0);
+
+  s_ota_status_lbl = makeLabel(s_ota_modal, 12, 194, 296, 68, "Not checked yet",
+                               &lv_font_montserrat_12, C_TEXT);
+  lv_label_set_long_mode(s_ota_status_lbl, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_align(s_ota_status_lbl, LV_TEXT_ALIGN_CENTER, 0);
+
+  s_ota_check_btn = makeBox(s_ota_modal, 10, 274, 300, 40, 0x2D2D2D, 8, 1, C_BORDER);
+  lv_obj_add_flag(s_ota_check_btn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(s_ota_check_btn, otaCheckCb, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t *check_lbl = makeLabel(s_ota_check_btn, -1, 10, 300, 20, "Check GitHub",
+                                  &lv_font_montserrat_16, C_TEXT);
+  lv_obj_set_style_text_align(check_lbl, LV_TEXT_ALIGN_CENTER, 0);
+
+  s_ota_install_btn = makeBox(s_ota_modal, 10, 322, 300, 44, C_ACCENT_D, 8, 1, C_ACCENT);
+  lv_obj_add_flag(s_ota_install_btn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(s_ota_install_btn, otaInstallCb, LV_EVENT_CLICKED, nullptr);
+  s_ota_install_lbl = makeLabel(s_ota_install_btn, -1, 12, 300, 20, "Install Update",
+                                &lv_font_montserrat_16, C_TEXT);
+  lv_obj_set_style_text_align(s_ota_install_lbl, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_t *hint = makeLabel(s_ota_modal, 12, 382, 296, 70,
+                             "Downloads firmware.bin from the latest GitHub release, "
+                             "verifies SHA-256 and restarts automatically.",
+                             &lv_font_montserrat_12, C_DIM);
+  lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_add_flag(s_ota_modal, LV_OBJ_FLAG_HIDDEN);
+}
+
 void closeSettings() {
   if (s_settings == nullptr) return;
   if (s_kb_modal != nullptr) lv_obj_add_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
   if (s_shelf_modal != nullptr) lv_obj_add_flag(s_shelf_modal, LV_OBJ_FLAG_HIDDEN);
+  if (s_ota_modal != nullptr) lv_obj_add_flag(s_ota_modal, LV_OBJ_FLAG_HIDDEN);
   s_kb_field = -1;
   lv_obj_add_flag(s_settings, LV_OBJ_FLAG_HIDDEN);
 }
@@ -909,6 +1063,14 @@ void buildSettingsPage() {
   lv_obj_t *title = makeLabel(s_settings, 78, 13, 164, 24, "Settings",
                               &lv_font_montserrat_20, C_ACCENT);
   lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
+
+  lv_obj_t *ota_btn = makeBox(s_settings, 244, 8, 68, 34, 0x2D2D2D, 7, 1, C_ACCENT_D);
+  lv_obj_add_flag(ota_btn, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(ota_btn, [](lv_event_t *e) { (void) e; openOtaModal(); },
+                      LV_EVENT_CLICKED, nullptr);
+  lv_obj_t *ota_btn_lbl = makeLabel(ota_btn, -1, 8, 68, 18, "Update",
+                                    &lv_font_montserrat_14, C_ACCENT);
+  lv_obj_set_style_text_align(ota_btn_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
   makeBox(s_settings, 0, 50, LCD_WIDTH, 1, 0x333333, 0);
 
@@ -1021,6 +1183,8 @@ void buildSettingsPage() {
                                    &lv_font_montserrat_12, C_DIM);
   lv_obj_set_style_text_align(shelf_hint, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_add_flag(s_shelf_modal, LV_OBJ_FLAG_HIDDEN);
+
+  buildOtaModal();
 }
 
 }  // namespace
@@ -1133,6 +1297,12 @@ void uiLoop() {
     s_reboot_at = 0;
     Serial.println("[settings] restarting...");
     esp_restart();
+  }
+
+  if (s_ota_modal != nullptr && !lv_obj_has_flag(s_ota_modal, LV_OBJ_FLAG_HIDDEN) &&
+      now - s_ota_last_poll >= 200) {
+    s_ota_last_poll = now;
+    updateOtaModal();
   }
 
   bool need_render = false;
