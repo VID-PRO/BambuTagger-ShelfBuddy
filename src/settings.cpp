@@ -38,6 +38,8 @@ void settingsBegin() {
       loaded.highlight_timeout_s > SHELF_TIMEOUT_MAX_S) {
     loaded.highlight_timeout_s = SHELF_TIMEOUT_DEFAULT_S;
   }
+  const unsigned volume = prefs.getUShort("volume", SHELF_VOLUME_DEFAULT);
+  loaded.volume = volume > SHELF_VOLUME_MAX ? SHELF_VOLUME_DEFAULT : static_cast<uint8_t>(volume);
   prefs.end();
 
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
@@ -45,10 +47,10 @@ void settingsBegin() {
   s_loaded = true;
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
 
-  Serial.printf("[settings] WiFi SSID=%s, Bambuddy=%s, shelf=%s, timeout=%us\n",
+  Serial.printf("[settings] WiFi SSID=%s, Bambuddy=%s, shelf=%s, timeout=%us, volume=%u\n",
                 loaded.wifi_ssid.c_str(), loaded.bambuddy_url.c_str(),
                 loaded.shelf_name.empty() ? "(first)" : loaded.shelf_name.c_str(),
-                (unsigned) loaded.highlight_timeout_s);
+                (unsigned) loaded.highlight_timeout_s, (unsigned) loaded.volume);
 }
 
 ShelfSettings settingsGet() {
@@ -74,17 +76,22 @@ bool settingsSave(const ShelfSettings &settings) {
   prefs.putString("wifi_pass", settings.wifi_password.c_str());
   prefs.putString("buddy_url", settings.bambuddy_url.c_str());
   prefs.putString("buddy_key", settings.bambuddy_api_key.c_str());
+  const uint8_t volume = settings.volume > SHELF_VOLUME_MAX
+                             ? static_cast<uint8_t>(SHELF_VOLUME_DEFAULT)
+                             : settings.volume;
   prefs.putString("shelf_name", settings.shelf_name.c_str());
   prefs.putUShort("timeout_s", timeout_s);
+  prefs.putUShort("volume", volume);
   prefs.end();
 
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
   s_settings = settings;
   s_settings.highlight_timeout_s = timeout_s;
+  s_settings.volume = volume;
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
-  Serial.printf("[settings] saved: WiFi SSID=%s, Bambuddy=%s, shelf=%s, timeout=%us\n",
+  Serial.printf("[settings] saved: WiFi SSID=%s, Bambuddy=%s, shelf=%s, timeout=%us, volume=%u\n",
                 settings.wifi_ssid.c_str(), settings.bambuddy_url.c_str(),
                 settings.shelf_name.empty() ? "(first)" : settings.shelf_name.c_str(),
-                (unsigned) timeout_s);
+                (unsigned) timeout_s, (unsigned) volume);
   return true;
 }

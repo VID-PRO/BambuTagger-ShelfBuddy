@@ -1,4 +1,5 @@
 #include "api.h"
+#include "audio.h"
 #include "config.h"
 #include "settings.h"
 
@@ -536,6 +537,8 @@ static void handleTagScan(const std::string &uid) {
     st.error = error.empty() ? "lookup failed" : error;
     st.message = "Lookup failed";
   }
+
+  if (st.found) audioPlaySuccess();
 
   // WLED feedback via Bambuddy's location config:
   //  - spool has a location: highlight that single location

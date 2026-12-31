@@ -63,3 +63,12 @@
 #define SHELF_TIMEOUT_DEFAULT_S 10
 #define SHELF_TIMEOUT_MIN_S     1
 #define SHELF_TIMEOUT_MAX_S     3600
+
+// Onboard I2S speaker amplifier (WT32-SC01 Plus)
+#define PIN_SPEAKER_LRCLK 35
+#define PIN_SPEAKER_BCLK  36
+#define PIN_SPEAKER_DOUT  37
+
+// Scan confirmation sound volume (0-100), configurable in Settings
+#define SHELF_VOLUME_DEFAULT 60
+#define SHELF_VOLUME_MAX     100

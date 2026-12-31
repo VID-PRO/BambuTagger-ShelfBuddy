@@ -1,5 +1,6 @@
 #include "web_server.h"
 #include "api.h"
+#include "audio.h"
 #include "config.h"
 #include "ota.h"
 #include "settings.h"
@@ -149,6 +150,7 @@ void handleSettingsGet() {
   doc["bambuddy_api_key_set"] = !cfg.bambuddy_api_key.empty();
   doc["shelf_name"] = cfg.shelf_name;
   doc["highlight_timeout_s"] = cfg.highlight_timeout_s;
+  doc["volume"] = cfg.volume;
   sendJsonDoc(200, doc);
 }
 
@@ -192,6 +194,14 @@ void handleSettingsPost() {
       return;
     }
     next.highlight_timeout_s = static_cast<uint16_t>(timeout_s);
+  }
+  if (in["volume"].is<int>()) {
+    const int volume = in["volume"].as<int>();
+    if (volume < 0 || volume > SHELF_VOLUME_MAX) {
+      sendError(400, "Volume must be between 0 and 100");
+      return;
+    }
+    next.volume = static_cast<uint8_t>(volume);
   }
 
   if (next.wifi_ssid.empty()) {
@@ -262,6 +272,14 @@ void handleReboot() {
   out["message"] = "Restarting...";
   sendJsonDoc(200, out);
   s_restart_at = millis() + 1200;
+}
+
+void handleAudioTest() {
+  audioPlaySuccess();
+  StaticJsonDocument<128> out;
+  out["ok"] = true;
+  out["message"] = "Playing test sound";
+  sendJsonDoc(200, out);
 }
 
 void handleOtaStatus() {
@@ -340,6 +358,7 @@ void webBegin() {
   s_server.on("/api/settings", HTTP_POST, handleSettingsPost);
   s_server.on("/api/wifi/scan", HTTP_POST, handleWifiScan);
   s_server.on("/api/reboot", HTTP_POST, handleReboot);
+  s_server.on("/api/audio/test", HTTP_POST, handleAudioTest);
   s_server.on("/api/ota/status", HTTP_GET, handleOtaStatus);
   s_server.on("/api/ota/check", HTTP_POST, handleOtaCheck);
   s_server.on("/api/ota/update", HTTP_POST, handleOtaUpdate);

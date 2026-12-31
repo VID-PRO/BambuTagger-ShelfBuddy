@@ -66,9 +66,11 @@ struct GridLayout {
 // ---- Settings page widgets --------------------------------------------------
 lv_obj_t *s_settings = nullptr;
 lv_obj_t *s_net_status = nullptr;
-lv_obj_t *s_field_lbl[6] = {};
+lv_obj_t *s_field_lbl[7] = {};
+lv_obj_t *s_volume_slider = nullptr;
+lv_obj_t *s_volume_lbl = nullptr;
 lv_obj_t *s_msg = nullptr;
-std::string s_draft[6];
+std::string s_draft[7];
 uint32_t s_reboot_at = 0;
 uint32_t s_highlight_timeout_ms = 10000;
 
@@ -400,6 +402,17 @@ void updateNetStatus() {
 }
 
 void updateFieldLabels() {
+  if (s_volume_slider != nullptr) {
+    int volume = atoi(s_draft[6].c_str());
+    if (volume < 0) volume = 0;
+    if (volume > SHELF_VOLUME_MAX) volume = SHELF_VOLUME_MAX;
+    lv_slider_set_value(s_volume_slider, volume, LV_ANIM_OFF);
+    if (s_volume_lbl != nullptr) {
+      char vb[12];
+      snprintf(vb, sizeof(vb), "%d %%", volume);
+      lv_label_set_text(s_volume_lbl, vb);
+    }
+  }
   for (int i = 0; i < 6; i++) {
     if (s_field_lbl[i] == nullptr) continue;
     std::string text;
@@ -699,7 +712,7 @@ void kbShiftCb(lv_event_t *e) {
 
 void kbDoneCb(lv_event_t *e) {
   (void) e;
-  if (s_kb_field >= 0 && s_kb_field < 6 && s_kb_ta != nullptr) {
+  if (s_kb_field >= 0 && s_kb_field < 7 && s_kb_ta != nullptr) {
     const char *txt = lv_textarea_get_text(s_kb_ta);
     s_draft[s_kb_field] = txt ? txt : "";
     updateFieldLabels();
@@ -814,14 +827,15 @@ void buildKeyboard(lv_obj_t *card) {
 }
 
 void openKeyboard(int field) {
-  if (s_kb_modal == nullptr || s_kb_ta == nullptr || field < 0 || field > 5) return;
+  if (s_kb_modal == nullptr || s_kb_ta == nullptr || field < 0 || field > 6) return;
   s_kb_field = field;
-  static const char *const TITLES[6] = {"WiFi SSID", "WiFi password", "Bambuddy URL",
+  static const char *const TITLES[7] = {"WiFi SSID", "WiFi password", "Bambuddy URL",
                                         "Bambuddy API key", "Shelf name",
-                                        "Highlight timeout (s)"};
+                                        "Highlight timeout (s)", "Volume (0-100)"};
   lv_label_set_text(s_kb_title, TITLES[field]);
   lv_textarea_set_password_mode(s_kb_ta, field == 1 || field == 3);
-  lv_textarea_set_max_length(s_kb_ta, field == 5 ? 4 : (field == 4 ? 64 : 160));
+  lv_textarea_set_max_length(
+      s_kb_ta, field == 5 ? 4 : (field == 6 ? 3 : (field == 4 ? 64 : 160)));
   lv_textarea_set_text(s_kb_ta, s_draft[field].c_str());
   lv_textarea_set_cursor_pos(s_kb_ta, LV_TEXTAREA_CURSOR_LAST);
   lv_obj_remove_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
@@ -895,6 +909,19 @@ void fieldClickCb(lv_event_t *e) {
     openShelfPicker();
   else
     openKeyboard(field);
+}
+
+void volumeSliderCb(lv_event_t *e) {
+  lv_obj_t *slider = static_cast<lv_obj_t *>(lv_event_get_target(e));
+  int volume = lv_slider_get_value(slider);
+  if (volume < 0) volume = 0;
+  if (volume > SHELF_VOLUME_MAX) volume = SHELF_VOLUME_MAX;
+  s_draft[6] = std::to_string(volume);
+  if (s_volume_lbl != nullptr) {
+    char vb[12];
+    snprintf(vb, sizeof(vb), "%d %%", volume);
+    lv_label_set_text(s_volume_lbl, vb);
+  }
 }
 
 // ---- Settings page ----------------------------------------------------------
@@ -1073,6 +1100,7 @@ void saveCb(lv_event_t *e) {
   std::string key = trimCopy(s_draft[3]);
   const std::string shelf_name = trimCopy(s_draft[4]);
   const std::string timeout_txt = trimCopy(s_draft[5]);
+  const std::string volume_txt = trimCopy(s_draft[6]);
 
   if (ssid.empty()) {
     lv_label_set_text(s_msg, "WiFi SSID must not be empty.");
@@ -1097,6 +1125,14 @@ void saveCb(lv_event_t *e) {
     lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
     return;
   }
+  char *volume_end = nullptr;
+  const long volume = strtol(volume_txt.c_str(), &volume_end, 10);
+  if (volume_txt.empty() || volume_end == volume_txt.c_str() || *volume_end != '\0' ||
+      volume < 0 || volume > SHELF_VOLUME_MAX) {
+    lv_label_set_text(s_msg, "Volume must be 0-100 %.");
+    lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
+    return;
+  }
 
   ShelfSettings cfg;
   cfg.wifi_ssid = ssid;
@@ -1105,6 +1141,7 @@ void saveCb(lv_event_t *e) {
   cfg.bambuddy_api_key = key;
   cfg.shelf_name = shelf_name;
   cfg.highlight_timeout_s = static_cast<uint16_t>(timeout_s);
+  cfg.volume = static_cast<uint8_t>(volume);
   if (!settingsSave(cfg)) {
     lv_label_set_text(s_msg, "Could not save settings.");
     lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
@@ -1154,30 +1191,51 @@ void buildSettingsPage() {
 
   makeBox(s_settings, 0, 50, LCD_WIDTH, 1, 0x333333, 0);
 
-  s_net_status = makeLabel(s_settings, 10, 54, 300, 16, "", &lv_font_montserrat_12, C_MUTED);
+  s_net_status = makeLabel(s_settings, 10, 52, 300, 14, "", &lv_font_montserrat_12, C_MUTED);
   lv_label_set_long_mode(s_net_status, LV_LABEL_LONG_DOT);
 
-  static const char *const FIELD_NAMES[6] = {"WiFi SSID", "WiFi password", "Bambuddy URL",
+  static const char *const FIELD_NAMES[7] = {"WiFi SSID", "WiFi password", "Bambuddy URL",
                                              "Bambuddy API key", "Shelf name",
-                                             "Highlight timeout (s)"};
-  const int row_y[6] = {70, 116, 162, 208, 254, 300};
-  for (int i = 0; i < 6; i++) {
+                                             "Highlight timeout (s)", "Volume (0-100)"};
+  const int row_y[7] = {68, 108, 148, 188, 228, 268, 308};
+  for (int i = 0; i < 7; i++) {
     makeLabel(s_settings, 12, row_y[i], 296, 14, FIELD_NAMES[i], &lv_font_montserrat_12, C_MUTED);
-    lv_obj_t *field = makeBox(s_settings, 10, row_y[i] + 15, 300, 28, 0x2D2D2D, 8, 1, C_BORDER);
+    lv_obj_t *field = makeBox(s_settings, 10, row_y[i] + 14, 300, 24, 0x2D2D2D, 8, 1, C_BORDER);
+    if (i == 6) {
+      s_volume_slider = lv_slider_create(field);
+      lv_obj_set_pos(s_volume_slider, 8, 7);
+      lv_obj_set_size(s_volume_slider, 230, 8);
+      lv_slider_set_range(s_volume_slider, 0, SHELF_VOLUME_MAX);
+      lv_obj_set_ext_click_area(s_volume_slider, 8);
+      lv_obj_set_style_bg_color(s_volume_slider, lv_color_hex(0x444444), LV_PART_MAIN);
+      lv_obj_set_style_bg_opa(s_volume_slider, LV_OPA_COVER, LV_PART_MAIN);
+      lv_obj_set_style_radius(s_volume_slider, 4, LV_PART_MAIN);
+      lv_obj_set_style_bg_color(s_volume_slider, lv_color_hex(C_ACCENT), LV_PART_INDICATOR);
+      lv_obj_set_style_bg_opa(s_volume_slider, LV_OPA_COVER, LV_PART_INDICATOR);
+      lv_obj_set_style_radius(s_volume_slider, 4, LV_PART_INDICATOR);
+      lv_obj_set_style_bg_color(s_volume_slider, lv_color_hex(C_TEXT), LV_PART_KNOB);
+      lv_obj_set_style_bg_opa(s_volume_slider, LV_OPA_COVER, LV_PART_KNOB);
+      lv_obj_set_style_radius(s_volume_slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
+      lv_obj_set_style_pad_all(s_volume_slider, 3, LV_PART_KNOB);
+      lv_obj_add_event_cb(s_volume_slider, volumeSliderCb, LV_EVENT_VALUE_CHANGED, nullptr);
+      s_volume_lbl = makeLabel(field, 244, 3, 48, 18, "60 %", &lv_font_montserrat_12, C_TEXT);
+      lv_obj_set_style_text_align(s_volume_lbl, LV_TEXT_ALIGN_RIGHT, 0);
+      continue;
+    }
     lv_obj_add_flag(field, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(field, fieldClickCb, LV_EVENT_CLICKED, (void *) (intptr_t) i);
-    s_field_lbl[i] = makeLabel(field, 12, 4, 276, 20, "", &lv_font_montserrat_14, C_TEXT);
+    s_field_lbl[i] = makeLabel(field, 12, 3, 276, 18, "", &lv_font_montserrat_14, C_TEXT);
     lv_label_set_long_mode(s_field_lbl[i], LV_LABEL_LONG_DOT);
   }
 
-  lv_obj_t *save = makeBox(s_settings, 10, 350, 300, 36, C_ACCENT_D, 8, 1, C_ACCENT);
+  lv_obj_t *save = makeBox(s_settings, 10, 350, 300, 34, C_ACCENT_D, 8, 1, C_ACCENT);
   lv_obj_add_flag(save, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(save, saveCb, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t *save_lbl = makeLabel(save, 0, 8, 300, 20, "Save & Restart",
+  lv_obj_t *save_lbl = makeLabel(save, 0, 7, 300, 20, "Save & Restart",
                                  &lv_font_montserrat_16, C_TEXT);
   lv_obj_set_style_text_align(save_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
-  s_msg = makeLabel(s_settings, 10, 390, 300, 44, "", &lv_font_montserrat_12, C_MUTED);
+  s_msg = makeLabel(s_settings, 10, 388, 300, 46, "", &lv_font_montserrat_12, C_MUTED);
   lv_label_set_long_mode(s_msg, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_align(s_msg, LV_TEXT_ALIGN_CENTER, 0);
 
@@ -1282,6 +1340,9 @@ void uiBegin() {
     timeout_s = SHELF_TIMEOUT_DEFAULT_S;
   }
   s_draft[5] = std::to_string(timeout_s);
+  uint8_t volume = cfg.volume;
+  if (volume > SHELF_VOLUME_MAX) volume = SHELF_VOLUME_DEFAULT;
+  s_draft[6] = std::to_string(volume);
   s_highlight_timeout_ms = static_cast<uint32_t>(timeout_s) * 1000u;
 
   s_root = lv_obj_create(lv_screen_active());

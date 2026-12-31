@@ -5,6 +5,7 @@
 #include <lvgl.h>
 
 #include "api.h"
+#include "audio.h"
 #include "config.h"
 #include "display.h"
 #include "ota.h"
@@ -26,6 +27,7 @@ void setup() {
 
   settingsBegin();
   otaBegin();
+  audioBegin();
   const ShelfSettings cfg = settingsGet();
   Serial.printf("Bambuddy: %s\n", cfg.bambuddy_url.c_str());
 

@@ -170,6 +170,10 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 }
 .input::placeholder{color:var(--muted-2)}
 .input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(43,209,167,.14)}
+.range{-webkit-appearance:none;appearance:none;height:8px;padding:0;border:none;border-radius:999px;box-shadow:none;background:linear-gradient(90deg,var(--accent) 0%,var(--accent) var(--pct,60%),#2a302e var(--pct,60%),#2a302e 100%);flex:1 1 180px;min-width:160px;cursor:pointer}
+.range:focus{outline:none;box-shadow:0 0 0 3px rgba(43,209,167,.14)}
+.range::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--text);border:3px solid var(--accent);box-shadow:0 2px 8px rgba(0,0,0,.4);cursor:pointer}
+.range::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--text);border:3px solid var(--accent);box-shadow:0 2px 8px rgba(0,0,0,.4);cursor:pointer}
 .inline-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .inline-row .input{flex:1 1 180px}
 .scan-list{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:190px;overflow:auto}
@@ -445,10 +449,18 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
                 <select class="input" id="shelfName"></select>
                 <p class="field-hint">Startregal aus Bambuddy auswählen. „Erstes Regal“ = automatisch. Ist das Regal voll, wird das nächste Regal mit freien Plätzen angezeigt.</p>
               </div>
-              <div class="field" style="max-width:280px;margin-bottom:0">
+              <div class="field" style="max-width:280px">
                 <label class="field-label" for="timeoutS">Timeout (Sekunden)</label>
                 <input class="input" type="number" id="timeoutS" min="1" max="3600" step="1">
                 <p class="field-hint">1–3600 Sekunden, Standard 10.</p>
+              </div>
+              <div class="field" style="max-width:320px;margin-bottom:0">
+                <label class="field-label" for="volume">Lautstärke <span id="volumeVal" class="muted">60 %</span></label>
+                <div class="inline-row">
+                  <input class="input range" type="range" id="volume" min="0" max="100" step="1">
+                  <button type="button" class="btn btn-outline btn-sm" id="btnAudioTest">Ton testen</button>
+                </div>
+                <p class="field-hint">Bestätigungston bei erfolgreichem RFID-Scan. 0 = aus, Standard 60.</p>
               </div>
             </div>
             <div class="card" style="margin-top:22px">
@@ -821,6 +833,14 @@ async function refreshStatus() {
   }
 }
 
+function updateVolumeLabel() {
+  const el = $('volume');
+  const v = Math.max(0, Math.min(100, Number(el.value) || 0));
+  el.style.setProperty('--pct', v + '%');
+  const lbl = $('volumeVal');
+  if (lbl) lbl.textContent = v + ' %';
+}
+
 function populateShelfSelect(selected) {
   const sel = $('shelfName');
   const current = selected !== undefined ? selected : (sel.value || configuredShelf || '');
@@ -870,6 +890,8 @@ async function loadSettings() {
     configuredShelf = s.shelf_name || '';
     populateShelfSelect(configuredShelf);
     $('timeoutS').value = s.highlight_timeout_s ?? 10;
+    $('volume').value = s.volume ?? 60;
+    updateVolumeLabel();
     renderShelfViews();
   } catch (e) {
     $('settingsMsg').textContent = 'Einstellungen konnten nicht geladen werden: ' + e.message;
@@ -916,11 +938,18 @@ $('formSettings').onsubmit = async (ev) => {
     msg.className = 'msg err';
     return;
   }
+  const volumeValue = parseInt($('volume').value, 10);
+  if (!Number.isFinite(volumeValue) || volumeValue < 0 || volumeValue > 100) {
+    msg.textContent = 'Lautstärke muss zwischen 0 und 100 liegen.';
+    msg.className = 'msg err';
+    return;
+  }
   const payload = {
     wifi_ssid: $('wifiSsid').value.trim(),
     bambuddy_url: $('bambuddyUrl').value.trim(),
     shelf_name: $('shelfName').value,
-    highlight_timeout_s: timeoutValue
+    highlight_timeout_s: timeoutValue,
+    volume: volumeValue
   };
   const pass = $('wifiPass').value;
   const key = $('apiKey').value.trim();
@@ -993,6 +1022,23 @@ $('btnOtaUpdate').onclick = async () => {
     $('btnOtaUpdate').disabled = false;
   }
 };
+
+const volumeEl = $('volume');
+if (volumeEl) volumeEl.addEventListener('input', updateVolumeLabel);
+
+const btnAudioTest = $('btnAudioTest');
+if (btnAudioTest) {
+  btnAudioTest.onclick = async () => {
+    btnAudioTest.disabled = true;
+    try {
+      await getJson('/api/audio/test', { method: 'POST' });
+    } catch (e) {
+      /* ignore */
+    } finally {
+      setTimeout(() => { btnAudioTest.disabled = false; }, 800);
+    }
+  };
+}
 
 $('btnReboot').onclick = async () => {
   const msg = $('rebootMsg');

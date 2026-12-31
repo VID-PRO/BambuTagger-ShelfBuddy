@@ -34,6 +34,7 @@
 | **Settings** | Swipe **down** on the shelf view to open Settings. Configure WiFi SSID/password, Bambuddy URL and API key with the on-screen keyboard, pick the start shelf from the Bambuddy shelf list, and set the highlight timeout (1–3600 s, default 10 s). Values are stored in NVS and applied after the automatic restart. Swipe up or **Back** to close. |
 | **RFID scanning** | RC522 reader on the 8-pin I/O connector (SPI). Scan a spool tag: ShelfBuddy looks up the spool in Bambuddy (`GET /api/v1/inventory/spools/by-tag?tag_uid=…`). If the spool has a location, the display switches to its shelf page and highlights the location tile with an accent border for the configured timeout (default 10 s). If the spool has no location yet, ShelfBuddy automatically assigns it to the first free storage location of the configured shelf (`PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}`); if that shelf is full, the next shelf with free slots is used and shown. The assigned tile is highlighted. If no shelf has a free slot (or the assignment fails), free tiles can still be tapped manually. |
 | **WLED feedback** | On tag scan ShelfBuddy uses Bambuddy's location WLED config via `POST /api/v1/inventory/wled-search/highlight`: a spool with a location lights that location; a spool without a location lights **all empty locations** of the corresponding shelf (the configured shelf, or the next shelf with free slots if it is full). The highlight is cleared after the configured highlight timeout. Requires WLED ranges configured on the storage locations in Bambuddy and WLED spool search enabled. |
+| **Sound** | A short two-tone confirmation chime plays through the onboard I2S speaker amplifier when an RFID scan finds a spool in Bambuddy. Volume (0–100, default 60; 0 = off) is set with a slider in the touchscreen Settings and in the web UI (with a **Ton testen** button). |
 | **Data source** | Bambuddy internal inventory API: `GET /api/v1/inventory/locations` and `GET /api/v1/inventory/spools`, polled every 15 s in a background task. API key is sent as `X-API-Key`. |
 | **Networking** | WiFi station with DHCP hostname `bambutagger-shelfbuddy`; mDNS `bambutagger-shelfbuddy.local`; ArduinoOTA with password from `secrets.h`. If no WiFi is configured or the station does not connect within 15 s, a fallback setup access point **`BambuTagger-ShelfBuddy`** (WPA2 password **`987654321`**) opens at `http://192.168.4.1/` and closes again once the station connects. |
 | **GitHub OTA** | Checks the latest GitHub release (`VID-PRO/BambuTagger-ShelfBuddy`), downloads `firmware.bin`, verifies its SHA-256 against `firmware.json`, writes it to the inactive OTA slot and restarts. Available in the web UI (System → Firmware-Update) and on the touchscreen (Settings → **Update** → GitHub OTA dialog with version, status and progress bar). |
@@ -83,9 +84,10 @@ Die Web-UI-Screenshots stammen aus der echten Weboberfläche auf dem WT32-SC01 P
 | --- | --- |
 | **WT32-SC01 Plus** | ESP32-S3, 16 MB flash, 2 MB quad PSRAM, 3.5″ 320×480 ST7796S, FT6336U capacitive touch, MAX98357 speaker amplifier (unused), native USB-C |
 | **RC522 RFID reader** | 3.3 V SPI module for 13.56 MHz ISO 14443A tags, connected to the 8-pin I/O connector |
+| **Speaker** | Optional small 4–8 Ω speaker on the onboard 2-pin JST speaker connector (internal I2S amplifier on GPIO35/36/37) for the scan confirmation chime |
 | **USB-C cable** | First flash and power. Later updates work over WiFi via GitHub OTA (web UI / display) or ArduinoOTA. |
 
-A scale, speaker or label printer is not required.
+A scale or label printer is not required; the speaker is optional (silent operation is fine).
 
 ### Pin usage (onboard)
 
@@ -95,6 +97,7 @@ A scale, speaker or label printer is not required.
 | Display D0–D7 | GPIO9, GPIO46, GPIO3, GPIO8, GPIO18, GPIO17, GPIO16, GPIO15 |
 | Backlight PWM | GPIO45 |
 | Touch I2C SDA / SCL / INT | GPIO6 / GPIO5 / GPIO7 (FT6336U at `0x38`) |
+| Speaker I2S LRCLK / BCLK / DOUT | GPIO35 / GPIO36 / GPIO37 (onboard class-D amp) |
 
 ### RC522 wiring (8-pin I/O connector)
 
@@ -163,7 +166,8 @@ Connect to this AP, open the web UI and configure WiFi, Bambuddy URL/API key, sh
 - GitHub OTA: open **Settings → Update** on the touchscreen (or Web UI → **System → Firmware-Update**), tap **Check GitHub**, then **Install vX** when an update is available. The device verifies the SHA-256 checksum and restarts automatically.
 - Swipe down to open **Settings**, tap **Shelf name** and pick the start shelf from the Bambuddy shelf list (or `(first shelf)`), then **Save & Restart**.
 - Swipe left/right to switch between shelves.
-- Hold a spool's RFID tag at the RC522: its location tile is highlighted, the display jumps to that shelf, and WLED lights the location via the WLED config stored on that location in Bambuddy. If the spool has no location, all empty locations of the corresponding shelf are lit via WLED and the spool is automatically assigned to the first free slot of the configured shelf (or the next shelf with free slots if it is full).
+- Hold a spool's RFID tag at the RC522: a confirmation chime plays on a successful scan (spool found), its location tile is highlighted, the display jumps to that shelf, and WLED lights the location via the WLED config stored on that location in Bambuddy. If the spool has no location, all empty locations of the corresponding shelf are lit via WLED and the spool is automatically assigned to the first free slot of the configured shelf (or the next shelf with free slots if it is full).
+- Volume for the scan chime: **Settings → Volume** slider on the touchscreen, or web UI → Einstellungen → Anzeige → Lautstärke slider (with **Ton testen**).
 - Swipe down to open **Settings**, tap a field to type, then **Save & Restart**.
 - After the restart the device answers at `bambutagger-shelfbuddy.local` (DHCP hostname `bambutagger-shelfbuddy`).
 - If WiFi is not configured or cannot connect, join the fallback AP **`BambuTagger-ShelfBuddy`** (password **`987654321`**) and open `http://192.168.4.1/` to configure WiFi and Bambuddy.
@@ -180,11 +184,12 @@ Connect to this AP, open the web UI and configure WiFi, Bambuddy URL/API key, sh
 | Swipe right | Previous shelf |
 | Swipe down (shelf view) | Open Settings |
 | Swipe up or **Back** (Settings) | Close Settings |
-| Tap a settings field | Open on-screen keyboard for WiFi SSID, WiFi password, Bambuddy URL, Bambuddy API key or highlight timeout (seconds, 1–3600); **Shelf name** opens a selectable list of shelves loaded from Bambuddy |
+| Tap a settings field | Open on-screen keyboard for WiFi SSID, WiFi password, Bambuddy URL, Bambuddy API key or highlight timeout (seconds, 1–3600); **Shelf name** opens a selectable list of shelves loaded from Bambuddy; **Volume** is a horizontal slider (0–100 %) |
 | Tap a shelf in the list | Select the start shelf (or `(first shelf)` for automatic selection); applied with **Save & Restart** |
 | **Save & Restart** | Validate, write settings to NVS, restart the device |
 | **Update** (Settings header) | Open the GitHub OTA dialog: shows installed/latest version, status and progress; **Check GitHub** fetches the latest release manifest, **Install vX** downloads and flashes `firmware.bin` with SHA-256 verification, then restarts automatically |
 | Web UI → System → Firmware-Update | Same GitHub OTA check/update with live percentage and status |
+| Web UI → Einstellungen → Lautstärke | Volume slider (0–100 %) and test sound with **Ton testen** |
 | Scan a spool tag (RC522) | Look up the spool in Bambuddy; switch to its shelf and highlight its location tile (accent border, clears after the configured timeout). If the spool has no location, automatically assign it to the first free slot in the configured shelf; if that shelf is full, use and show the next shelf with free slots |
 | Tap a free tile after a failed/no automatic assignment | Manually assign the spool to that storage location in Bambuddy (highlight clears after the configured timeout) |
 
@@ -202,11 +207,11 @@ The header shows the BambuTagger logo on the left and two small status icons on 
     │
     ▼  (background task, every 15 s + command queue)
  ShelfBuddy (ESP32-S3)
-    ├── Settings (NVS: WiFi SSID/password, Bambuddy URL/API key, shelf name, highlight timeout)
+    ├── Settings (NVS: WiFi SSID/password, Bambuddy URL/API key, shelf name, highlight timeout, volume)
     ├── WiFi station + fallback setup AP (BambuTagger-ShelfBuddy / 987654321)
     ├── Shelf model: roots = shelves, leaf locations = tiles, spools grouped by location_id
     ├── Start shelf configured from Bambuddy shelf list; swipe left/right cycles all shelves
-    ├── RC522 RFID on 8-pin I/O connector (SPI2/FSPI)
+    ├── RC522 RFID on 8-pin I/O connector (SPI2/FSPI) + I2S scan confirmation chime
     ├── Web UI + JSON API (port 80, /api/ota/…)
     ├── GitHub OTA (manifest + SHA-256, web UI and touchscreen)
     └── LVGL 9.5 UI on LovyanGFX ST7796S (320×480 portrait)
@@ -235,7 +240,8 @@ src/wifi_portal.cpp/.h  WiFi station connection + fallback setup AP
 src/display.cpp/.h      LovyanGFX WT32-SC01 Plus panel + touch + LVGL integration
 src/api.cpp/.h          Bambuddy polling task, tag lookup/location assignment, WLED highlight, shelf model
 src/rfid.cpp/.h         Minimal RC522 SPI driver (UID read, polling)
-src/settings.cpp/.h     NVS-backed WiFi/Bambuddy/display settings
+src/audio.cpp/.h        I2S speaker chime for successful scans (async task)
+src/settings.cpp/.h     NVS-backed WiFi/Bambuddy/display/audio settings
 src/ota.cpp/.h          GitHub release OTA (manifest, SHA-256, async download/flash)
 src/ui.cpp/.h           Shelf pages, raster layout, RFID highlight/assignment, Settings, shelf picker, OTA dialog
 src/web_server.cpp/.h   HTTP server and JSON API (/api/status, /api/shelves, /api/settings, /api/ota/…)
