@@ -48,7 +48,7 @@ struct SpoolRec {
   std::string brand;
 };
 
-enum class ApiCmdType : uint8_t { ScanTag, AssignLocation };
+enum class ApiCmdType : uint8_t { ScanTag, AssignLocation, WledClear };
 
 struct ApiCommand {
   ApiCmdType type = ApiCmdType::ScanTag;
@@ -64,6 +64,8 @@ bool s_ok = false;
 std::string s_error;
 uint32_t s_generation = 0;
 ShelfScanState s_scan;
+std::string s_wled_payload;
+uint32_t s_wled_last_post_ms = 0;
 
 static bool swatchesEqual(const std::vector<ShelfSwatch> &a, const std::vector<ShelfSwatch> &b) {
   if (a.size() != b.size()) return false;
@@ -228,6 +230,36 @@ static bool httpPatch(const std::string &path, const std::string &payload,
   return true;
 }
 
+static bool buddyPostJson(const std::string &path, const std::string &payload,
+                          std::string &out, std::string &error, int *status_out = nullptr) {
+  const ShelfSettings cfg = settingsGet();
+  const std::string base = buddyBaseUrl(cfg);
+  HTTPClient http;
+  const String url = String((base + path).c_str());
+  http.setTimeout(8000);
+  http.setReuse(false);
+  if (!http.begin(url)) {
+    error = "HTTP begin failed";
+    return false;
+  }
+  http.addHeader("Accept", "application/json");
+  http.addHeader("Content-Type", "application/json");
+  if (!cfg.bambuddy_api_key.empty()) {
+    http.addHeader("X-API-Key", String(cfg.bambuddy_api_key.c_str()));
+  }
+  const int code = http.POST(String(payload.c_str()));
+  if (status_out != nullptr) *status_out = code;
+  if (code < 200 || code >= 300) {
+    error = "HTTP " + std::to_string(code) + " " + path;
+    http.end();
+    return false;
+  }
+  const String body = http.getString();
+  out.assign(body.c_str(), body.length());
+  http.end();
+  return true;
+}
+
 static void setError(const std::string &error) {
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
   const bool changed = s_ok || s_error != error || !s_loaded;
@@ -358,13 +390,14 @@ static void buildShelves(const std::vector<LocationRec> &locations,
   out = std::move(shelves);
 }
 
-// First free location in the configured shelf; if that shelf is full, search
-// the following shelves (wrapping around) for the next shelf with a free slot.
-static int findFreeLocationForShelf(const std::string &configured, bool &shelf_found) {
+// All free locations of the first shelf with free slots, starting at the
+// configured shelf and wrapping around to the following shelves.
+static std::vector<int> collectFreeLocationsForShelf(const std::string &configured,
+                                                     bool &shelf_found) {
+  std::vector<int> out;
   shelf_found = false;
-  if (s_mutex == nullptr) return 0;
+  if (s_mutex == nullptr) return out;
   const std::string want = trimSpaces(configured);
-  int result = 0;
   xSemaphoreTake(s_mutex, portMAX_DELAY);
   int start = -1;
   if (!s_shelves.empty()) {
@@ -383,22 +416,69 @@ static int findFreeLocationForShelf(const std::string &configured, bool &shelf_f
   if (start >= 0) {
     shelf_found = true;
     const int n = (int) s_shelves.size();
-    for (int off = 0; off < n && result <= 0; off++) {
+    for (int off = 0; off < n; off++) {
       const ShelfPage &sh = s_shelves[(start + off) % n];
+      std::vector<int> free_ids;
       for (const auto &slot : sh.slots) {
         const int capacity = slot.max_spools;
         const bool free = capacity > 0 ? ((int) slot.swatches.size() < capacity)
                                        : slot.swatches.empty();
-        if (free) {
-          result = slot.location_id;
-          break;
-        }
+        if (free && slot.location_id > 0) free_ids.push_back(slot.location_id);
+      }
+      if (!free_ids.empty()) {
+        out = std::move(free_ids);
+        break;
       }
     }
   }
   xSemaphoreGive(s_mutex);
-  return result;
+  return out;
 }
+
+// Forward a highlight to Bambuddy's WLED search endpoint. Bambuddy applies the
+// per-location wled_config (url/segment/first_led/led_count) of the locations
+// referenced in the payload.
+static void sendWledHighlightPayload(const std::string &payload) {
+  const std::string path = "/api/v1/inventory/wled-search/highlight";
+  std::string resp, error;
+  if (buddyPostJson(path, payload, resp, error)) {
+    s_wled_payload = payload;
+    s_wled_last_post_ms = millis();
+    Serial.printf("[wled] highlight updated (%s)\n", resp.c_str());
+  } else {
+    Serial.printf("[wled] highlight failed: %s\n", error.c_str());
+    s_wled_payload.clear();
+  }
+}
+
+static void wledHighlightSpool(int spool_id, int location_id, uint32_t rgb) {
+  char payload[192];
+  snprintf(payload, sizeof(payload),
+           "{\"spools\":[{\"id\":%d,\"location_id\":%d,\"rgba\":\"%02X%02X%02XFF\"}]}",
+           spool_id, location_id, (unsigned) ((rgb >> 16) & 0xFF),
+           (unsigned) ((rgb >> 8) & 0xFF), (unsigned) (rgb & 0xFF));
+  sendWledHighlightPayload(payload);
+}
+
+static void wledHighlightLocations(const std::vector<int> &locations) {
+  if (locations.empty()) {
+    sendWledHighlightPayload("{\"spools\":[]}");
+    return;
+  }
+  std::string payload = "{\"spools\":[";
+  char item[96];
+  for (size_t i = 0; i < locations.size(); i++) {
+    if (i > 0) payload += ",";
+    // Dummy positive IDs; Bambuddy uses the provided location_id/rgba directly.
+    snprintf(item, sizeof(item), "{\"id\":%d,\"location_id\":%d,\"rgba\":null}",
+             900000000 + static_cast<int>(i), locations[i]);
+    payload += item;
+  }
+  payload += "]}";
+  sendWledHighlightPayload(payload);
+}
+
+static void wledClearHighlight() { sendWledHighlightPayload("{\"spools\":[]}"); }
 
 static void publishScanState(const ShelfScanState &next) {
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
@@ -457,14 +537,20 @@ static void handleTagScan(const std::string &uid) {
     st.message = "Lookup failed";
   }
 
-  // Scanned spool has no location yet: automatically use the first free slot
-  // in the shelf this display is assigned to; if that shelf is full, use the
-  // next shelf with free slots.
-  if (st.found && st.location_id <= 0) {
+  // WLED feedback via Bambuddy's location config:
+  //  - spool has a location: highlight that single location
+  //  - spool has no location: highlight all empty locations of the shelf
+  //  - no matching spool / lookup error: clear the highlight
+  if (st.found && st.location_id > 0) {
+    wledHighlightSpool(st.spool_id, st.location_id, st.rgb);
+  } else if (st.found) {
     const ShelfSettings cfg = settingsGet();
     bool shelf_found = false;
-    const int free_loc = findFreeLocationForShelf(cfg.shelf_name, shelf_found);
-    if (free_loc > 0) {
+    std::vector<int> free_locs = collectFreeLocationsForShelf(cfg.shelf_name, shelf_found);
+    if (!free_locs.empty()) {
+      wledHighlightLocations(free_locs);
+      // Automatically assign the first free slot of the corresponding shelf.
+      const int free_loc = free_locs.front();
       const std::string spool_path =
           "/api/v1/inventory/spools/" + std::to_string(st.spool_id);
       const std::string payload = "{\"location_id\":" + std::to_string(free_loc) + "}";
@@ -481,11 +567,12 @@ static void handleTagScan(const std::string &uid) {
         st.error = assign_err.empty() ? "assign failed" : assign_err;
         st.message = "Assign failed";
       }
-    } else if (shelf_found) {
-      st.message = "No free slot";
     } else {
-      st.message = "Shelf not found";
+      wledClearHighlight();
+      st.message = shelf_found ? "No free slot" : "Shelf not found";
     }
+  } else {
+    wledClearHighlight();
   }
 
   Serial.printf("[rfid] tag %s -> found=%d spool=%d location=%d%s%s\n",
@@ -520,6 +607,8 @@ static void handleAssignLocation(int location_id) {
   Serial.printf("[rfid] assign spool %d -> location %d: %s%s\n", spool_id, location_id,
                 ok ? "OK" : "FAILED", ok ? "" : (" " + error).c_str());
 
+  uint32_t assigned_rgb = 0x808080;
+  bool assigned_ok = false;
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
   // Only update if the same spool is still the active scan result.
   if (s_scan.spool_id == spool_id) {
@@ -530,6 +619,8 @@ static void handleAssignLocation(int location_id) {
       s_scan.assigned = true;
       s_scan.message = "Location assigned";
       s_scan.error.clear();
+      assigned_rgb = s_scan.rgb;
+      assigned_ok = true;
     } else {
       s_scan.message = "Assign failed";
       s_scan.error = error.empty() ? "assign failed" : error;
@@ -538,6 +629,7 @@ static void handleAssignLocation(int location_id) {
     s_scan.revision++;
   }
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
+  if (assigned_ok) wledHighlightSpool(spool_id, location_id, assigned_rgb);
 }
 
 static void processCommand(const ApiCommand &cmd) {
@@ -545,6 +637,8 @@ static void processCommand(const ApiCommand &cmd) {
     handleTagScan(std::string(cmd.uid));
   } else if (cmd.type == ApiCmdType::AssignLocation) {
     handleAssignLocation(cmd.location_id);
+  } else if (cmd.type == ApiCmdType::WledClear) {
+    wledClearHighlight();
   }
 }
 
@@ -597,6 +691,14 @@ static void shelfTask(void *param) {
   (void) param;
   TickType_t next_refresh = xTaskGetTickCount();
   for (;;) {
+    // Bambuddy expires the WLED highlight after 2 minutes; refresh long
+    // timeouts every 50 s while a highlight is active.
+    if (!s_wled_payload.empty() && WiFi.status() == WL_CONNECTED &&
+        millis() - s_wled_last_post_ms >= 50000) {
+      std::string resp, err;
+      if (buddyPostJson("/api/v1/inventory/wled-search/highlight", s_wled_payload, resp, err))
+        s_wled_last_post_ms = millis();
+    }
     const TickType_t now = xTaskGetTickCount();
     TickType_t wait = 0;
     if ((int32_t) (next_refresh - now) > 0) wait = next_refresh - now;
@@ -717,12 +819,21 @@ ShelfScanState shelfApiScanState() {
 }
 
 void shelfApiClearScan() {
+  bool cleared = false;
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
   if (s_scan.has_tag) {
     ShelfScanState fresh;
     fresh.revision = s_scan.revision + 1;
     fresh.updated_ms = millis();
     s_scan = std::move(fresh);
+    cleared = true;
   }
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
+  if (cleared && s_cmd_queue != nullptr) {
+    ApiCommand cmd;
+    cmd.type = ApiCmdType::WledClear;
+    if (xQueueSend(s_cmd_queue, &cmd, 0) != pdTRUE) {
+      Serial.println("[wled] clear queue full");
+    }
+  }
 }
