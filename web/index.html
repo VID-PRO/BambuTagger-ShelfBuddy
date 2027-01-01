@@ -192,6 +192,8 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:minmax(104px,1fr);gap:10px}
 .tile{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px 6px;text-align:center;min-height:104px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px}
 .tile.occupied{background:var(--panel-3);border-color:var(--line-strong)}
+.tile.full-row{flex-direction:row;justify-content:center;gap:16px;min-height:64px;padding:10px 16px}
+.tile.full-row .lbl{width:auto;max-width:45%;font-size:12.5px}
 .tile .lbl{color:var(--muted);font-size:11px;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile.occupied .lbl{color:var(--text-soft)}
 .swatches{display:flex;flex-wrap:wrap;gap:5px;align-items:center;justify-content:center;flex:1;align-content:center}
@@ -225,6 +227,9 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .disp-grid{height:341px;margin:0 10px;padding:10px 0;display:grid;grid-auto-rows:minmax(0,1fr);gap:6px}
 .disp-tile{background:#202020;border:1px solid #303030;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px 2px}
 .disp-tile.occupied{background:#262626;border-color:#404040}
+.disp-tile.full-row{flex-direction:row;justify-content:center;gap:10px;padding:4px 10px}
+.disp-tile.full-row .lbl{max-width:120px;font-size:12px;color:#c8c8c8}
+.disp-tile.full-row .disp-sw,.disp-tile.full-row .disp-empty{width:26px;height:26px}
 .disp-tile .lbl{font-size:11px;color:#707070;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .disp-tile.occupied .lbl{color:#c8c8c8}
 .disp-sw{width:34px;height:34px;border-radius:50%;border:2px solid #6a6a6a;display:inline-block}
@@ -629,15 +634,39 @@ function compactName(name) {
 function computeGrid(slots) {
   const n = slots.length;
   const parsed = slots.map(s => parseRowCol(s.name));
-  if (n > 0 && parsed.every(Boolean)) {
-    let rows = 0, cols = 0;
-    parsed.forEach(p => { rows = Math.max(rows, p.r); cols = Math.max(cols, p.c); });
-    if (rows > 0 && cols > 0) return { rows, cols, cells: parsed };
+  const extras = [];
+  const cells = new Array(n).fill(null);
+  let maxRows = 0, maxCols = 0;
+  parsed.forEach((p, i) => {
+    if (p) {
+      cells[i] = p;
+      maxRows = Math.max(maxRows, p.r);
+      maxCols = Math.max(maxCols, p.c);
+    } else {
+      extras.push(i);
+    }
+  });
+  if (maxRows > 0 && maxCols > 0) {
+    return { cols: maxCols, rasterRows: maxRows, rows: maxRows + extras.length, extras, cells };
   }
+  // No Row/Col names anywhere: sequential grid for all slots.
   let cols = 1;
   while (cols < 5 && cols * cols < n) cols++;
   const rows = Math.max(1, Math.ceil(n / cols));
-  return { rows, cols, cells: slots.map((_, i) => ({ r: Math.floor(i / cols) + 1, c: (i % cols) + 1 })) };
+  return {
+    cols, rasterRows: rows, rows, extras: [],
+    cells: slots.map((_, i) => ({ r: Math.floor(i / cols) + 1, c: (i % cols) + 1 }))
+  };
+}
+function gridPlacement(grid, i) {
+  const e = grid.extras.indexOf(i);
+  if (e >= 0) return { full: true, style: `grid-row:${e + 1};grid-column:1 / -1` };
+  const cell = grid.cells[i];
+  if (!cell) return { full: false, style: '' };
+  return {
+    full: false,
+    style: `grid-row:${grid.extras.length + cell.r};grid-column:${cell.c}`
+  };
 }
 function fmtUptime(sec) {
   sec = Number(sec) || 0;
@@ -658,24 +687,26 @@ async function getJson(url, opts) {
   return await r.json();
 }
 
-function tileHtml(slot, cell) {
+function tileHtml(slot, placement) {
   const sw = slot.swatches || [];
   const label = escapeHtml(compactName(slot.name));
   const title = escapeHtml(slot.path || slot.name || '');
-  const place = cell ? ` style="grid-row:${cell.r};grid-column:${cell.c}"` : '';
+  const place = placement && placement.style ? ` style="${placement.style}"` : '';
+  const full = placement && placement.full ? ' full-row' : '';
   let inner = '';
   if (!sw.length) inner = '<span class="empty_circle"></span>';
   else inner = sw.slice(0, 8).map(s => `<span class="sw" style="background:${hexColor(s.rgb)}" title="${escapeHtml([s.material, s.color_name, s.brand].filter(Boolean).join(' · ') || ('Spule #' + s.spool_id))}"></span>`).join('');
-  return `<div class="tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}"${place}><div class="lbl" title="${title}">${label}</div><div class="swatches">${inner}</div></div>`;
+  return `<div class="tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}${full}"${place}><div class="lbl" title="${title}">${label}</div><div class="swatches">${inner}</div></div>`;
 }
-function dispTileHtml(slot, cell) {
+function dispTileHtml(slot, placement) {
   const sw = slot.swatches || [];
   const label = escapeHtml(compactName(slot.name));
-  const place = cell ? ` style="grid-row:${cell.r};grid-column:${cell.c}"` : '';
+  const place = placement && placement.style ? ` style="${placement.style}"` : '';
+  const full = placement && placement.full ? ' full-row' : '';
   let inner = '';
   if (!sw.length) inner = '<span class="disp-empty"></span>';
   else inner = sw.slice(0, 4).map(s => `<span class="disp-sw" style="background:${hexColor(s.rgb)}"></span>`).join('');
-  return `<div class="disp-tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}"${place}><div class="lbl">${label}</div>${inner}</div>`;
+  return `<div class="disp-tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}${full}"${place}><div class="lbl">${label}</div>${inner}</div>`;
 }
 
 let lastStatus = null;
@@ -722,12 +753,15 @@ function renderShelfViews() {
   const filled = slots.filter(s => (s.swatches || []).length > 0).length;
   const grid = computeGrid(slots);
   const tilesHtml = slots.length
-    ? slots.map((slot, i) => tileHtml(slot, grid.cells[i])).join('')
+    ? slots.map((slot, i) => tileHtml(slot, gridPlacement(grid, i))).join('')
     : '<div class="muted small">Keine Lagerorte auf diesem Regal.</div>';
+  const tilesRows = grid.extras.length
+    ? `repeat(${grid.extras.length}, minmax(56px, auto)) repeat(${grid.rasterRows}, minmax(104px, auto))`
+    : `repeat(${grid.rasterRows}, minmax(104px, auto))`;
   for (const id of ['tiles', 'overviewTiles']) {
     const el = $(id);
     el.style.gridTemplateColumns = `repeat(${grid.cols}, minmax(0, 1fr))`;
-    el.style.gridTemplateRows = `repeat(${grid.rows}, minmax(0, 1fr))`;
+    el.style.gridTemplateRows = tilesRows;
     el.innerHTML = tilesHtml;
   }
   $('shelfCountBadge').textContent = `${shelves.length} Regal${shelves.length === 1 ? '' : 'e'} · ${filled} / ${slots.length} belegt`;
@@ -759,8 +793,10 @@ function renderShelfViews() {
   $('dispSub').textContent = `${dfilled} / ${dslots.length} filled`;
   const dgrid = computeGrid(dslots);
   $('dispGrid').style.gridTemplateColumns = `repeat(${dgrid.cols}, minmax(0, 1fr))`;
-  $('dispGrid').style.gridTemplateRows = `repeat(${dgrid.rows}, minmax(0, 1fr))`;
-  $('dispGrid').innerHTML = dslots.map((slot, i) => dispTileHtml(slot, dgrid.cells[i])).join('');
+  $('dispGrid').style.gridTemplateRows = dgrid.extras.length
+    ? `repeat(${dgrid.extras.length}, 44px) repeat(${dgrid.rasterRows}, minmax(0, 1fr))`
+    : `repeat(${dgrid.rasterRows}, minmax(0, 1fr))`;
+  $('dispGrid').innerHTML = dslots.map((slot, i) => dispTileHtml(slot, gridPlacement(dgrid, i))).join('');
   $('dispHint').textContent = shelves.length <= 1 ? 'Swipe down: Settings' : 'Swipe down: Settings | Swipe left/right: Shelf';
 }
 

@@ -60,7 +60,8 @@ struct SlotCell {
 struct GridLayout {
   int cols = 1;
   int rows = 1;
-  std::vector<SlotCell> cells;
+  std::vector<int> extra;       // slot indices shown full-width above the raster
+  std::vector<SlotCell> cells;  // raster cells; (-1,-1) for extra slots
 };
 
 // ---- Settings page widgets --------------------------------------------------
@@ -245,28 +246,30 @@ bool parseRowCol(const std::string &name, int &row, int &col) {
 GridLayout layoutSlots(const std::vector<ShelfSlot> &slots) {
   GridLayout g;
   const int n = (int) slots.size();
-  g.cells.resize(n);
+  g.cells.assign(n, SlotCell(-1, -1));
   if (n == 0) return g;
 
-  bool all_positioned = true;
   int max_row = 0, max_col = 0;
   for (int i = 0; i < n; i++) {
     int r = 0, c = 0;
-    if (!parseRowCol(slots[i].name, r, c)) {
-      all_positioned = false;
-      break;
+    if (parseRowCol(slots[i].name, r, c)) {
+      g.cells[i] = SlotCell(r, c);
+      if (r + 1 > max_row) max_row = r + 1;
+      if (c + 1 > max_col) max_col = c + 1;
+    } else {
+      // Parent-shelf or other non-Row/Col slots are shown as their own
+      // full-width row above the raster.
+      g.extra.push_back(i);
     }
-    g.cells[i] = SlotCell(r, c);
-    if (r + 1 > max_row) max_row = r + 1;
-    if (c + 1 > max_col) max_col = c + 1;
   }
-  if (all_positioned && max_row > 0 && max_col > 0) {
+  if (max_row > 0 && max_col > 0) {
     g.rows = max_row;
     g.cols = max_col;
     return g;
   }
 
-  // Fallback: sequential grid for shelves without "Row R Col C" names.
+  // No Row/Col names at all: fallback to a sequential grid for all slots.
+  g.extra.clear();
   int cols = 1;
   while (cols < 5 && cols * cols < n) cols++;
   const int rows = (n + cols - 1) / cols;
@@ -591,15 +594,26 @@ void renderShelf() {
   const int rows = layout.rows;
   const int avail_w = 300;
   const int avail_h = 341;
-  const int tile_w = (avail_w - GAP * (cols - 1)) / cols;
-  const int tile_h = (avail_h - GAP * (rows - 1)) / rows;
-  if (tile_w <= 0 || tile_h <= 0) return;
+  const int extra_count = (int) layout.extra.size();
 
-  for (int i = 0; i < m && i < (int) layout.cells.size(); i++) {
-    const ShelfSlot &slot = sh.slots[i];
-    const SlotCell cell = layout.cells[i];
-    const int tx = cell.col * (tile_w + GAP);
-    const int ty = cell.row * (tile_h + GAP);
+  int extra_h = 0;
+  if (extra_count > 0) {
+    extra_h = 44;
+    const int needed_min_raster = rows * 36 + GAP * (rows - 1);
+    const int max_block = avail_h - needed_min_raster;
+    const int max_each = (max_block - GAP * extra_count) / extra_count;
+    if (max_each < extra_h) extra_h = max_each;
+    if (extra_h < 26) extra_h = 26;
+  }
+  const int extra_block_h = extra_count * (extra_h + GAP);
+  const int raster_avail_h = avail_h - extra_block_h;
+  const int tile_w = (avail_w - GAP * (cols - 1)) / cols;
+  const int tile_h = rows > 0 ? (raster_avail_h - GAP * (rows - 1)) / rows : 0;
+  if (tile_w <= 0 || (rows > 0 && tile_h <= 0)) return;
+
+  auto drawTile = [&](const ShelfSlot &slot, int tx, int ty, int tw, int th,
+                      bool full_row) {
+    if (tw <= 6 || th <= 6) return;
     const bool occupied = !slot.swatches.empty();
     const bool highlighted = highlight_id > 0 && slot.location_id == highlight_id;
     const bool assignable = pending && !scan.assigning && !occupied;
@@ -614,7 +628,7 @@ void renderShelf() {
       tile_border_w = 2;
     }
 
-    lv_obj_t *tile = makeBox(s_grid, tx, ty, tile_w, tile_h, tile_bg, 10,
+    lv_obj_t *tile = makeBox(s_grid, tx, ty, tw, th, tile_bg, 10,
                              tile_border_w, tile_border);
     if (assignable) {
       lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
@@ -629,19 +643,31 @@ void renderShelf() {
 
     const std::string label = compactName(slot.name);
     const uint32_t label_col = highlighted ? C_TEXT : (occupied ? 0xC8C8C8 : C_DIM);
-    lv_obj_t *lbl = makeLabel(tile, 2 - inset, 4 - inset, tile_w - 4, 15, label.c_str(),
-                              &lv_font_montserrat_12, label_col);
-    lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
-
-    const int area_top = 20;
-    const int area_h = tile_h - area_top - 4;
-    const int area_w = tile_w - 6;
-    if (area_h <= 6 || area_w <= 6) continue;
+    int area_left = 3;
+    int area_top = 20;
+    int area_w = tw - 6;
+    int area_h = th - area_top - 4;
+    if (full_row) {
+      const int label_w = 126;
+      lv_obj_t *lbl = makeLabel(tile, 10 - inset, (th - 18) / 2 - inset, label_w, 18,
+                                label.c_str(), &lv_font_montserrat_14, label_col);
+      lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
+      area_left = 10 + label_w + 4;
+      area_top = 3;
+      area_w = tw - area_left - 6;
+      area_h = th - 6;
+    } else {
+      lv_obj_t *lbl = makeLabel(tile, 2 - inset, 4 - inset, tw - 4, 15, label.c_str(),
+                                &lv_font_montserrat_12, label_col);
+      lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
+      lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
+    }
+    if (area_h <= 6 || area_w <= 6) return;
 
     const int count = occupied ? (int) slot.swatches.size() : 1;
     const int shown = count > 8 ? 8 : count;
-    const int sw_cols = shown <= 1 ? 1 : (shown <= 4 ? 2 : 3);
+    const int sw_cols = full_row ? (shown <= 4 ? shown : 4)
+                                 : (shown <= 1 ? 1 : (shown <= 4 ? 2 : 3));
     const int sw_rows = (shown + sw_cols - 1) / sw_cols;
     const int sw_gap = 3;
     int mini = std::min((area_w - (sw_cols - 1) * sw_gap) / sw_cols,
@@ -650,7 +676,7 @@ void renderShelf() {
     if (mini < 8) mini = 8;
     const int grid_w = sw_cols * mini + (sw_cols - 1) * sw_gap;
     const int grid_h = sw_rows * mini + (sw_rows - 1) * sw_gap;
-    const int ox = 3 + (area_w - grid_w) / 2 - inset;
+    const int ox = area_left + (area_w - grid_w) / 2 - inset;
     const int oy = area_top + (area_h - grid_h) / 2 - inset;
 
     if (!occupied) {
@@ -662,7 +688,7 @@ void renderShelf() {
                                    &lv_font_montserrat_16, C_ACCENT);
         lv_obj_set_style_text_align(plus, LV_TEXT_ALIGN_CENTER, 0);
       }
-      continue;
+      return;
     }
     for (int k = 0; k < shown; k++) {
       const ShelfSwatch &sw = slot.swatches[k];
@@ -671,6 +697,22 @@ void renderShelf() {
       makeBox(tile, ox + sc * (mini + sw_gap), oy + sr * (mini + sw_gap), mini, mini,
               sw.rgb, LV_RADIUS_CIRCLE, 2, 0x6A6A6A);
     }
+  };
+
+  // Non-Row/Col slots (e.g. items directly on the parent shelf) span the full
+  // width in their own row(s) above the raster.
+  for (int ei = 0; ei < extra_count; ei++) {
+    const int si = layout.extra[ei];
+    if (si < 0 || si >= m) continue;
+    drawTile(sh.slots[si], 0, ei * (extra_h + GAP), avail_w, extra_h, true);
+  }
+
+  for (int i = 0; i < m && i < (int) layout.cells.size(); i++) {
+    const SlotCell cell = layout.cells[i];
+    if (cell.row < 0 || cell.col < 0) continue;
+    const int tx = cell.col * (tile_w + GAP);
+    const int ty = extra_block_h + cell.row * (tile_h + GAP);
+    drawTile(sh.slots[i], tx, ty, tile_w, tile_h, false);
   }
 }
 
