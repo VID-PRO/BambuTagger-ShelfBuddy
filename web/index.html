@@ -478,6 +478,44 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
               </div>
             </div>
             <div class="card" style="margin-top:22px">
+              <div class="card-head">
+                <div>
+                  <div class="eyebrow">HOME ASSISTANT</div>
+                  <h2 class="card-title">MQTT Discovery</h2>
+                  <p class="card-sub">Temperatur und Luftfeuchtigkeit werden per MQTT-Discovery an Home Assistant veröffentlicht. Dort erscheinen zwei Sensoren, die Bambuddy unter „Home Assistant Sensors (Storage Locations)“ zugeordnet werden können.</p>
+                </div>
+              </div>
+              <div class="two-col">
+                <div>
+                  <div class="field">
+                    <label class="field-label" for="mqttHost">MQTT-Broker Host</label>
+                    <input class="input" type="text" id="mqttHost" maxlength="128" placeholder="z. B. 192.168.1.20 oder homeassistant.local">
+                    <p class="field-hint">Leer = MQTT/Home Assistant deaktiviert. Meist der Mosquitto-/HA-Broker auf Port 1883.</p>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="mqttPort">Port</label>
+                    <input class="input" type="number" id="mqttPort" min="1" max="65535" step="1" placeholder="1883">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="mqttPrefix">Discovery Prefix</label>
+                    <input class="input" type="text" id="mqttPrefix" maxlength="64" placeholder="homeassistant">
+                    <p class="field-hint">Standard: <code>homeassistant</code>.</p>
+                  </div>
+                </div>
+                <div>
+                  <div class="field">
+                    <label class="field-label" for="mqttUser">Benutzername</label>
+                    <input class="input" type="text" id="mqttUser" maxlength="64" placeholder="optional">
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="mqttPass">Passwort <span id="mqttPassState" class="muted"></span></label>
+                    <input class="input" type="password" id="mqttPass" maxlength="128" placeholder="leer lassen = unverändert">
+                  </div>
+                  <div class="hint-box"><b>I²C-Sensor am DEBUG-Header:</b> Pin 3 (GPIO43) = SDA, Pin 4 (GPIO44) = SCL, Pin 2 = 3,3 V, Pin 7 = GND. Automatische Erkennung: SHT31/SHT35, SHT40/SHT41/SHT45 (0x44/0x45), SHT21/Si7021 (0x40), AHT20/AHT21 (0x38). Module mit 3,3 V und Pull-ups verwenden.</div>
+                </div>
+              </div>
+            </div>
+            <div class="card" style="margin-top:22px">
               <div class="savebar">
                 <button type="submit" class="btn btn-primary" id="btnSave">Speichern &amp; Neustart</button>
                 <span class="msg" id="settingsMsg">Änderungen werden gespeichert und das Gerät startet neu.</span>
@@ -516,6 +554,16 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
                   <div class="kv-row full"><span class="k">WiFi</span><span class="v" id="sysWifi">–</span></div>
                   <div class="kv-row full"><span class="k">Bambuddy</span><span class="v" id="sysBuddy">–</span></div>
                   <div class="kv-row full"><span class="k">Letzter Fehler</span><span class="v" id="sysError">–</span></div>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-head"><div><div class="eyebrow">Klima &amp; Home Assistant</div><h2 class="card-title">I²C-Sensor</h2></div></div>
+                <div class="kv-table">
+                  <div class="kv-row"><span class="k">Sensor</span><span class="v" id="sysSensor">–</span></div>
+                  <div class="kv-row"><span class="k">Temperatur</span><span class="v" id="sysTemp">–</span></div>
+                  <div class="kv-row"><span class="k">Luftfeuchte</span><span class="v" id="sysHum">–</span></div>
+                  <div class="kv-row full"><span class="k">MQTT</span><span class="v" id="sysMqtt">–</span></div>
+                  <div class="kv-row full"><span class="k">HA-Entities</span><span class="v mono" id="sysHaEntities">–</span></div>
                 </div>
               </div>
               <div class="card">
@@ -911,6 +959,15 @@ async function refreshStatus() {
     $('sysWifi').innerHTML = wifiOk ? `<span class="state ok">${escapeHtml(s.wifi_ssid || '')}</span> · ${escapeHtml(s.ip || '')}` : '<span class="state err">nicht verbunden</span>';
     $('sysBuddy').innerHTML = buddyOk ? `<span class="state ok">verbunden</span> · ${escapeHtml(s.bambuddy_url || '')}` : (buddyLoaded ? '<span class="state warn">veraltet</span>' : '<span class="state err">nicht verbunden</span>');
     $('sysError').textContent = s.buddy_error || '–';
+    $('sysSensor').textContent = s.sensor_found ? ((s.sensor_type || 'Sensor') + (s.sensor_ok ? '' : ' (Lesefehler)')) : 'nicht gefunden';
+    $('sysTemp').textContent = s.sensor_ok ? `${Number(s.temperature_c).toFixed(1)} °C` : '–';
+    $('sysHum').textContent = s.sensor_ok ? `${Number(s.humidity_pct).toFixed(1)} %` : '–';
+    if (s.mqtt_configured) {
+      $('sysMqtt').innerHTML = s.mqtt_connected ? '<span class="state ok">verbunden</span>' : `<span class="state warn">${escapeHtml(s.mqtt_status || 'getrennt')}</span>`;
+    } else {
+      $('sysMqtt').innerHTML = '<span class="state warn">nicht konfiguriert</span>';
+    }
+    $('sysHaEntities').textContent = s.mqtt_configured ? `${s.mqtt_entity_temperature || '–'} / ${s.mqtt_entity_humidity || '–'}` : '–';
     renderRail(s);
   } catch (e) {
     const apNotice = $('apNotice');
@@ -984,6 +1041,12 @@ async function loadSettings() {
     $('timeoutS').value = s.highlight_timeout_s ?? 10;
     $('volume').value = s.volume ?? 60;
     updateVolumeLabel();
+    $('mqttHost').value = s.mqtt_host || '';
+    $('mqttPort').value = s.mqtt_port ?? 1883;
+    $('mqttUser').value = s.mqtt_username || '';
+    $('mqttPrefix').value = s.mqtt_discovery_prefix || 'homeassistant';
+    $('mqttPass').placeholder = s.mqtt_password_set ? 'leer lassen = unverändert' : 'kein Passwort gesetzt';
+    $('mqttPassState').textContent = s.mqtt_password_set ? '· gesetzt' : '· nicht gesetzt';
     renderShelfViews();
   } catch (e) {
     $('settingsMsg').textContent = 'Einstellungen konnten nicht geladen werden: ' + e.message;
@@ -1036,17 +1099,29 @@ $('formSettings').onsubmit = async (ev) => {
     msg.className = 'msg err';
     return;
   }
+  const mqttPort = parseInt($('mqttPort').value, 10);
+  if (!Number.isFinite(mqttPort) || mqttPort < 1 || mqttPort > 65535) {
+    msg.textContent = 'MQTT-Port muss zwischen 1 und 65535 liegen.';
+    msg.className = 'msg err';
+    return;
+  }
   const payload = {
     wifi_ssid: $('wifiSsid').value.trim(),
     bambuddy_url: $('bambuddyUrl').value.trim(),
     shelf_name: $('shelfName').value,
     highlight_timeout_s: timeoutValue,
-    volume: volumeValue
+    volume: volumeValue,
+    mqtt_host: $('mqttHost').value.trim(),
+    mqtt_port: mqttPort,
+    mqtt_username: $('mqttUser').value.trim(),
+    mqtt_discovery_prefix: $('mqttPrefix').value.trim()
   };
   const pass = $('wifiPass').value;
   const key = $('apiKey').value.trim();
+  const mqttPass = $('mqttPass').value;
   if (pass.length > 0) payload.wifi_password = pass;
   if (key.length > 0) payload.bambuddy_api_key = key;
+  if (mqttPass.length > 0) payload.mqtt_password = mqttPass;
   btn.disabled = true;
   try {
     const r = await getJson('/api/settings', {

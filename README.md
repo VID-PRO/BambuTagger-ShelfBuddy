@@ -97,6 +97,7 @@ A scale or label printer is not required; the speaker is optional (silent operat
 | Display D0–D7 | GPIO9, GPIO46, GPIO3, GPIO8, GPIO18, GPIO17, GPIO16, GPIO15 |
 | Backlight PWM | GPIO45 |
 | Touch I2C SDA / SCL / INT | GPIO6 / GPIO5 / GPIO7 (FT6336U at `0x38`) |
+| Climate sensor I2C SDA / SCL | GPIO43 / GPIO44 (DEBUG header pins 3 / 4; separate `Wire1` bus) |
 | Speaker I2S LRCLK / BCLK / DOUT | GPIO35 / GPIO36 / GPIO37 (onboard class-D amp) |
 
 ### RC522 wiring (8-pin I/O connector)
@@ -113,6 +114,34 @@ A scale or label printer is not required; the speaker is optional (silent operat
 | IRQ | – | – | Not used; pin 8 / GPIO21 can stay unconnected |
 
 The SPI pins are defined in `include/config.h` (`PIN_RFID_*`). The reader is polled every 150 ms; the firmware contains a small in-tree RC522 driver, so no external RFID library is needed.
+
+### Temperature/humidity sensor (I2C) and Home Assistant
+
+A temperature/humidity sensor is optional. ShelfBuddy uses the **DEBUG header** with a separate I2C bus (`Wire1`, 100 kHz) so the touch controller bus is not disturbed:
+
+| Sensor pin | DEBUG header | WT32-SC01 Plus |
+| --- | --- | --- |
+| VCC (3.3 V) | Pin 2 (`+3.3V`) | 3.3 V |
+| SDA | Pin 3 (`ESP_TXD`) | GPIO43 |
+| SCL | Pin 4 (`ESP_RXD`) | GPIO44 |
+| GND | Pin 7 (`GND`) | GND |
+
+Use a **3.3 V** sensor module with I2C pull-ups (most breakout boards have them; add 4.7 kΩ to 3.3 V if using a bare sensor). Do not use 5 V. Supported sensors are auto-detected at boot and polled every 5 s:
+
+| Sensor | I2C address |
+| --- | --- |
+| SHT31 / SHT35 | `0x44` or `0x45` |
+| SHT40 / SHT41 / SHT45 | `0x44` or `0x45` |
+| SHT21 / Si7021 | `0x40` |
+| AHT20 / AHT21 | `0x38` |
+
+Configure the **MQTT broker** in the web UI under **Einstellungen → MQTT Discovery** (Broker host, port, optional username/password, discovery prefix, default `homeassistant`). Leave the host empty to disable MQTT. After **Save & Restart**, ShelfBuddy connects to the broker and publishes retained Home Assistant MQTT Discovery configs and state topics:
+
+- Discovery: `homeassistant/sensor/shelfbuddy_<mac6>/temperature/config` and `.../humidity/config`
+- State: `shelfbuddy/<mac6>/temperature`, `shelfbuddy/<mac6>/humidity`
+- Availability/LWT: `shelfbuddy/<mac6>/availability` (`online` / `offline`)
+
+Home Assistant then creates two entities, typically `sensor.shelfbuddy_<mac6>_temperature` and `sensor.shelfbuddy_<mac6>_humidity`, with device classes `temperature` / `humidity` and units `°C` / `%`. In Bambuddy enable **Settings → Network → Home Assistant** (HA URL + long-lived token) and add the two entities under **Home Assistant Sensors (Storage Locations)** for the desired location. Bambuddy polls Home Assistant and shows the readings and optional alerts on the storage location card. The System page in the ShelfBuddy web UI shows the detected sensor, readings, and MQTT status; the touchscreen Settings page is unchanged and MQTT is configured via the web UI. On the shelf display, the header shows the live temperature/humidity (e.g. `23.4°C 45%`) on the right side of the shelf summary line whenever a sensor is connected and returning valid readings; it stays hidden without a sensor. MQTT uses plain TCP (default port 1883, no TLS).
 
 ---
 

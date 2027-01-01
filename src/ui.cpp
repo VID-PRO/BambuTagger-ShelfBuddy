@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "api.h"
+#include "climate.h"
 #include "config.h"
 #include "ota.h"
 #include "settings.h"
@@ -42,6 +43,7 @@ lv_obj_t *s_grid = nullptr;
 lv_obj_t *s_shelf_name = nullptr;
 lv_obj_t *s_page = nullptr;
 lv_obj_t *s_sub = nullptr;
+lv_obj_t *s_climate = nullptr;
 lv_obj_t *s_hint = nullptr;
 lv_obj_t *s_icon_wifi = nullptr;
 lv_obj_t *s_icon_buddy = nullptr;
@@ -421,6 +423,39 @@ void updateNetStatus() {
     snprintf(buf, sizeof(buf), "WiFi: not connected");
   }
   lv_label_set_text(s_net_status, buf);
+}
+
+// Show temperature/humidity in the shelf header only while a sensor is
+// connected and returning valid readings. Hidden otherwise.
+void updateClimateDisplay() {
+  if (s_climate == nullptr || s_sub == nullptr) return;
+  static bool last_show = false;
+  static char last_buf[48] = "";
+  const ClimateState c = climateSnapshot();
+  const bool show = c.sensor_found && c.sensor_ok;
+  char buf[48];
+  buf[0] = '\0';
+  if (show) {
+    snprintf(buf, sizeof(buf), "%.1f\xC2\xB0" "C  %.0f%%",
+             static_cast<double>(c.temperature_c), static_cast<double>(c.humidity_pct));
+  }
+  if (show != last_show) {
+    last_show = show;
+    lv_obj_set_width(s_sub, show ? 190 : 292);
+    if (show)
+      lv_obj_remove_flag(s_climate, LV_OBJ_FLAG_HIDDEN);
+    else
+      lv_obj_add_flag(s_climate, LV_OBJ_FLAG_HIDDEN);
+  }
+  if (show) {
+    if (strcmp(buf, last_buf) != 0) {
+      strncpy(last_buf, buf, sizeof(last_buf) - 1);
+      last_buf[sizeof(last_buf) - 1] = '\0';
+      lv_label_set_text(s_climate, buf);
+    }
+  } else {
+    last_buf[0] = '\0';
+  }
 }
 
 void updateFieldLabels() {
@@ -1552,6 +1587,11 @@ void uiBegin() {
   s_sub = makeLabel(s_root, 14, 67, 292, 16, "Loading...", &lv_font_montserrat_12, C_MUTED);
   lv_label_set_long_mode(s_sub, LV_LABEL_LONG_DOT);
 
+  s_climate = makeLabel(s_root, 208, 67, 98, 16, "", &lv_font_montserrat_12, C_ACCENT);
+  lv_obj_set_style_text_align(s_climate, LV_TEXT_ALIGN_RIGHT, 0);
+  lv_label_set_long_mode(s_climate, LV_LABEL_LONG_CLIP);
+  lv_obj_add_flag(s_climate, LV_OBJ_FLAG_HIDDEN);
+
   makeBox(s_root, 0, 90, LCD_WIDTH, 1, 0x333333, 0);
 
   s_grid = makeBase(s_root, 10, 101, 300, 341);
@@ -1566,6 +1606,7 @@ void uiBegin() {
   updateStatusIcons();
 
   renderShelf();
+  updateClimateDisplay();
   s_seen_generation = shelfApiGeneration();
   s_seen_scan_rev = shelfApiScanState().revision;
   s_seen_wifi_gen = wifiPortalGeneration();
@@ -1577,6 +1618,7 @@ void uiLoop() {
   if (now - last_icons >= 500) {
     last_icons = now;
     updateStatusIcons();
+    updateClimateDisplay();
     if (s_settings != nullptr && !lv_obj_has_flag(s_settings, LV_OBJ_FLAG_HIDDEN)) {
       updateNetStatus();
     }

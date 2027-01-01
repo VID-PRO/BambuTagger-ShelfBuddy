@@ -1,6 +1,7 @@
 #include "web_server.h"
 #include "api.h"
 #include "audio.h"
+#include "climate.h"
 #include "config.h"
 #include "ota.h"
 #include "settings.h"
@@ -79,7 +80,7 @@ void handleStatus() {
     }
   }
 
-  StaticJsonDocument<2048> doc;
+  DynamicJsonDocument doc(3072);
   doc["version"] = SHELFBUDDY_VERSION;
   doc["uptime_s"] = (uint32_t) (millis() / 1000);
   doc["hostname"] = SHELFBUDDY_HOSTNAME;
@@ -108,6 +109,18 @@ void handleStatus() {
   doc["scan_brand"] = scan.brand;
   doc["scan_material"] = scan.material;
   doc["scan_color"] = scan.color_name;
+  const ClimateState climate = climateSnapshot();
+  doc["sensor_found"] = climate.sensor_found;
+  doc["sensor_ok"] = climate.sensor_ok;
+  doc["sensor_type"] = climate.sensor_type;
+  doc["temperature_c"] = climate.temperature_c;
+  doc["humidity_pct"] = climate.humidity_pct;
+  doc["mqtt_configured"] = climate.mqtt_configured;
+  doc["mqtt_connected"] = climate.mqtt_connected;
+  doc["mqtt_status"] = climate.mqtt_status;
+  doc["mqtt_device_id"] = climate.device_id;
+  doc["mqtt_entity_temperature"] = climate.entity_temperature;
+  doc["mqtt_entity_humidity"] = climate.entity_humidity;
   sendJsonDoc(200, doc);
 }
 
@@ -150,7 +163,7 @@ void handleShelves() {
 
 void handleSettingsGet() {
   const ShelfSettings cfg = settingsGet();
-  StaticJsonDocument<512> doc;
+  DynamicJsonDocument doc(2048);
   doc["wifi_ssid"] = cfg.wifi_ssid;
   doc["wifi_password_set"] = !cfg.wifi_password.empty();
   doc["bambuddy_url"] = cfg.bambuddy_url;
@@ -158,6 +171,11 @@ void handleSettingsGet() {
   doc["shelf_name"] = cfg.shelf_name;
   doc["highlight_timeout_s"] = cfg.highlight_timeout_s;
   doc["volume"] = cfg.volume;
+  doc["mqtt_host"] = cfg.mqtt_host;
+  doc["mqtt_port"] = cfg.mqtt_port;
+  doc["mqtt_username"] = cfg.mqtt_username;
+  doc["mqtt_password_set"] = !cfg.mqtt_password.empty();
+  doc["mqtt_discovery_prefix"] = cfg.mqtt_discovery_prefix;
   sendJsonDoc(200, doc);
 }
 
@@ -166,7 +184,7 @@ void handleSettingsPost() {
     sendError(400, "JSON body missing");
     return;
   }
-  StaticJsonDocument<1024> in;
+  DynamicJsonDocument in(2048);
   const DeserializationError err = deserializeJson(in, s_server.arg("plain"));
   if (err || !in.is<JsonObject>()) {
     sendError(400, "Invalid JSON");
@@ -209,6 +227,41 @@ void handleSettingsPost() {
       return;
     }
     next.volume = static_cast<uint8_t>(volume);
+  }
+  if (in["mqtt_host"].is<const char *>()) {
+    next.mqtt_host = trimText(in["mqtt_host"].as<const char *>());
+  }
+  if (in["mqtt_port"].is<int>()) {
+    const int port = in["mqtt_port"].as<int>();
+    if (port < 1 || port > 65535) {
+      sendError(400, "MQTT port must be between 1 and 65535");
+      return;
+    }
+    next.mqtt_port = static_cast<uint16_t>(port);
+  }
+  if (in["mqtt_username"].is<const char *>()) {
+    next.mqtt_username = trimText(in["mqtt_username"].as<const char *>());
+  }
+  if (in["mqtt_password"].is<const char *>()) {
+    const std::string pass = in["mqtt_password"].as<const char *>();
+    if (!pass.empty()) next.mqtt_password = pass;
+  }
+  if (in["mqtt_discovery_prefix"].is<const char *>()) {
+    std::string prefix = trimText(in["mqtt_discovery_prefix"].as<const char *>());
+    while (!prefix.empty() && prefix.front() == '/') prefix.erase(prefix.begin());
+    while (!prefix.empty() && prefix.back() == '/') prefix.pop_back();
+    if (prefix.empty()) prefix = MQTT_DISCOVERY_PREFIX_DEFAULT;
+    if (prefix.size() > 64) {
+      sendError(400, "MQTT discovery prefix is too long");
+      return;
+    }
+    for (char &c : prefix) {
+      if (std::isspace(static_cast<unsigned char>(c))) {
+        sendError(400, "MQTT discovery prefix must not contain spaces");
+        return;
+      }
+    }
+    next.mqtt_discovery_prefix = prefix;
   }
 
   if (next.wifi_ssid.empty()) {

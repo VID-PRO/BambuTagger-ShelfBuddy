@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <string>
 
+#include "config.h"
+
 struct ShelfSettings {
   std::string wifi_ssid;
   std::string wifi_password;
@@ -11,6 +13,11 @@ struct ShelfSettings {
   std::string shelf_name;  // top-level Bambuddy location shown on this display
   uint16_t highlight_timeout_s = 10;
   uint8_t volume = 60;     // speaker volume 0-100 for scan confirmation chime
+  std::string mqtt_host;   // Home Assistant MQTT broker; empty = disabled
+  uint16_t mqtt_port = MQTT_DEFAULT_PORT;
+  std::string mqtt_username;
+  std::string mqtt_password;
+  std::string mqtt_discovery_prefix = MQTT_DISCOVERY_PREFIX_DEFAULT;
 };
 
 // Load settings from NVS (falling back to compile-time defaults from config.h).

@@ -20,6 +20,16 @@ std::string prefToString(Preferences &prefs, const char *key, const char *fallba
   return std::string(value.c_str());
 }
 
+std::string cleanDiscoveryPrefix(std::string prefix) {
+  size_t a = 0, b = prefix.size();
+  while (a < b && (prefix[a] == '/' || prefix[a] == ' ' || prefix[a] == '\t')) a++;
+  while (b > a && (prefix[b - 1] == '/' || prefix[b - 1] == ' ' || prefix[b - 1] == '\t')) b--;
+  std::string out = prefix.substr(a, b - a);
+  if (out.empty()) out = MQTT_DISCOVERY_PREFIX_DEFAULT;
+  if (out.size() > 64) out.resize(64);
+  return out;
+}
+
 }  // namespace
 
 void settingsBegin() {
@@ -40,6 +50,15 @@ void settingsBegin() {
   }
   const unsigned volume = prefs.getUShort("volume", SHELF_VOLUME_DEFAULT);
   loaded.volume = volume > SHELF_VOLUME_MAX ? SHELF_VOLUME_DEFAULT : static_cast<uint8_t>(volume);
+  loaded.mqtt_host = prefToString(prefs, "mqtt_host", "");
+  const unsigned mqtt_port = prefs.getUShort("mqtt_port", MQTT_DEFAULT_PORT);
+  loaded.mqtt_port = (mqtt_port >= 1 && mqtt_port <= 65535)
+                         ? static_cast<uint16_t>(mqtt_port)
+                         : static_cast<uint16_t>(MQTT_DEFAULT_PORT);
+  loaded.mqtt_username = prefToString(prefs, "mqtt_user", "");
+  loaded.mqtt_password = prefToString(prefs, "mqtt_pass", "");
+  loaded.mqtt_discovery_prefix =
+      cleanDiscoveryPrefix(prefToString(prefs, "mqtt_prefix", MQTT_DISCOVERY_PREFIX_DEFAULT));
   prefs.end();
 
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
@@ -51,6 +70,11 @@ void settingsBegin() {
                 loaded.wifi_ssid.c_str(), loaded.bambuddy_url.c_str(),
                 loaded.shelf_name.empty() ? "(first)" : loaded.shelf_name.c_str(),
                 (unsigned) loaded.highlight_timeout_s, (unsigned) loaded.volume);
+  Serial.printf("[settings] MQTT host=%s port=%u user=%s prefix=%s\n",
+                loaded.mqtt_host.empty() ? "(disabled)" : loaded.mqtt_host.c_str(),
+                (unsigned) loaded.mqtt_port,
+                loaded.mqtt_username.empty() ? "(none)" : loaded.mqtt_username.c_str(),
+                loaded.mqtt_discovery_prefix.c_str());
 }
 
 ShelfSettings settingsGet() {
@@ -82,16 +106,28 @@ bool settingsSave(const ShelfSettings &settings) {
   prefs.putString("shelf_name", settings.shelf_name.c_str());
   prefs.putUShort("timeout_s", timeout_s);
   prefs.putUShort("volume", volume);
+  uint16_t mqtt_port = settings.mqtt_port;
+  if (mqtt_port < 1 || mqtt_port > 65535) mqtt_port = MQTT_DEFAULT_PORT;
+  const std::string mqtt_prefix = cleanDiscoveryPrefix(settings.mqtt_discovery_prefix);
+  prefs.putString("mqtt_host", settings.mqtt_host.c_str());
+  prefs.putUShort("mqtt_port", mqtt_port);
+  prefs.putString("mqtt_user", settings.mqtt_username.c_str());
+  prefs.putString("mqtt_pass", settings.mqtt_password.c_str());
+  prefs.putString("mqtt_prefix", mqtt_prefix.c_str());
   prefs.end();
 
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
   s_settings = settings;
   s_settings.highlight_timeout_s = timeout_s;
   s_settings.volume = volume;
+  s_settings.mqtt_port = mqtt_port;
+  s_settings.mqtt_discovery_prefix = mqtt_prefix;
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
-  Serial.printf("[settings] saved: WiFi SSID=%s, Bambuddy=%s, shelf=%s, timeout=%us, volume=%u\n",
+  Serial.printf("[settings] saved: WiFi SSID=%s, Bambuddy=%s, shelf=%s, timeout=%us, volume=%u, MQTT=%s:%u\n",
                 settings.wifi_ssid.c_str(), settings.bambuddy_url.c_str(),
                 settings.shelf_name.empty() ? "(first)" : settings.shelf_name.c_str(),
-                (unsigned) timeout_s, (unsigned) volume);
+                (unsigned) timeout_s, (unsigned) volume,
+                settings.mqtt_host.empty() ? "(disabled)" : settings.mqtt_host.c_str(),
+                (unsigned) mqtt_port);
   return true;
 }
