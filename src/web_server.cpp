@@ -172,6 +172,8 @@ void handleSettingsGet() {
   doc["shelf_name"] = cfg.shelf_name;
   doc["highlight_timeout_s"] = cfg.highlight_timeout_s;
   doc["volume"] = cfg.volume;
+  doc["dim_timeout_min"] = cfg.dim_timeout_min;
+  doc["sleep_timeout_min"] = cfg.sleep_timeout_min;
   doc["mqtt_host"] = cfg.mqtt_host;
   doc["mqtt_port"] = cfg.mqtt_port;
   doc["mqtt_username"] = cfg.mqtt_username;
@@ -228,6 +230,22 @@ void handleSettingsPost() {
       return;
     }
     next.volume = static_cast<uint8_t>(volume);
+  }
+  if (in["dim_timeout_min"].is<int>()) {
+    const int dim_min = in["dim_timeout_min"].as<int>();
+    if (dim_min < 0 || dim_min > SHELF_SCREEN_TIMEOUT_MAX_MIN) {
+      sendError(400, "Dim timeout must be between 0 and 1440 minutes");
+      return;
+    }
+    next.dim_timeout_min = static_cast<uint16_t>(dim_min);
+  }
+  if (in["sleep_timeout_min"].is<int>()) {
+    const int sleep_min = in["sleep_timeout_min"].as<int>();
+    if (sleep_min < 0 || sleep_min > SHELF_SCREEN_TIMEOUT_MAX_MIN) {
+      sendError(400, "Sleep timeout must be between 0 and 1440 minutes");
+      return;
+    }
+    next.sleep_timeout_min = static_cast<uint16_t>(sleep_min);
   }
   if (in["mqtt_host"].is<const char *>()) {
     next.mqtt_host = trimText(in["mqtt_host"].as<const char *>());

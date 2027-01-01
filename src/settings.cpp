@@ -50,6 +50,14 @@ void settingsBegin() {
   }
   const unsigned volume = prefs.getUShort("volume", SHELF_VOLUME_DEFAULT);
   loaded.volume = volume > SHELF_VOLUME_MAX ? SHELF_VOLUME_DEFAULT : static_cast<uint8_t>(volume);
+  const unsigned dim_min = prefs.getUShort("dim_min", SHELF_DIM_TIMEOUT_DEFAULT_MIN);
+  loaded.dim_timeout_min = dim_min > SHELF_SCREEN_TIMEOUT_MAX_MIN
+                               ? static_cast<uint16_t>(SHELF_DIM_TIMEOUT_DEFAULT_MIN)
+                               : static_cast<uint16_t>(dim_min);
+  const unsigned sleep_min = prefs.getUShort("sleep_min", SHELF_SLEEP_TIMEOUT_DEFAULT_MIN);
+  loaded.sleep_timeout_min = sleep_min > SHELF_SCREEN_TIMEOUT_MAX_MIN
+                                 ? static_cast<uint16_t>(SHELF_SLEEP_TIMEOUT_DEFAULT_MIN)
+                                 : static_cast<uint16_t>(sleep_min);
   loaded.mqtt_host = prefToString(prefs, "mqtt_host", "");
   const unsigned mqtt_port = prefs.getUShort("mqtt_port", MQTT_DEFAULT_PORT);
   loaded.mqtt_port = (mqtt_port >= 1 && mqtt_port <= 65535)
@@ -66,10 +74,11 @@ void settingsBegin() {
   s_loaded = true;
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
 
-  Serial.printf("[settings] WiFi SSID=%s, Bambuddy=%s, shelf=%s, timeout=%us, volume=%u\n",
+  Serial.printf("[settings] WiFi SSID=%s, Bambuddy=%s, shelf=%s, timeout=%us, volume=%u, screensaver=%u/%umin\n",
                 loaded.wifi_ssid.c_str(), loaded.bambuddy_url.c_str(),
                 loaded.shelf_name.empty() ? "(first)" : loaded.shelf_name.c_str(),
-                (unsigned) loaded.highlight_timeout_s, (unsigned) loaded.volume);
+                (unsigned) loaded.highlight_timeout_s, (unsigned) loaded.volume,
+                (unsigned) loaded.dim_timeout_min, (unsigned) loaded.sleep_timeout_min);
   Serial.printf("[settings] MQTT host=%s port=%u user=%s prefix=%s\n",
                 loaded.mqtt_host.empty() ? "(disabled)" : loaded.mqtt_host.c_str(),
                 (unsigned) loaded.mqtt_port,
@@ -103,9 +112,15 @@ bool settingsSave(const ShelfSettings &settings) {
   const uint8_t volume = settings.volume > SHELF_VOLUME_MAX
                              ? static_cast<uint8_t>(SHELF_VOLUME_DEFAULT)
                              : settings.volume;
+  uint16_t dim_min = settings.dim_timeout_min;
+  if (dim_min > SHELF_SCREEN_TIMEOUT_MAX_MIN) dim_min = SHELF_DIM_TIMEOUT_DEFAULT_MIN;
+  uint16_t sleep_min = settings.sleep_timeout_min;
+  if (sleep_min > SHELF_SCREEN_TIMEOUT_MAX_MIN) sleep_min = SHELF_SLEEP_TIMEOUT_DEFAULT_MIN;
   prefs.putString("shelf_name", settings.shelf_name.c_str());
   prefs.putUShort("timeout_s", timeout_s);
   prefs.putUShort("volume", volume);
+  prefs.putUShort("dim_min", dim_min);
+  prefs.putUShort("sleep_min", sleep_min);
   uint16_t mqtt_port = settings.mqtt_port;
   if (mqtt_port < 1 || mqtt_port > 65535) mqtt_port = MQTT_DEFAULT_PORT;
   const std::string mqtt_prefix = cleanDiscoveryPrefix(settings.mqtt_discovery_prefix);
@@ -120,13 +135,16 @@ bool settingsSave(const ShelfSettings &settings) {
   s_settings = settings;
   s_settings.highlight_timeout_s = timeout_s;
   s_settings.volume = volume;
+  s_settings.dim_timeout_min = dim_min;
+  s_settings.sleep_timeout_min = sleep_min;
   s_settings.mqtt_port = mqtt_port;
   s_settings.mqtt_discovery_prefix = mqtt_prefix;
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
-  Serial.printf("[settings] saved: WiFi SSID=%s, Bambuddy=%s, shelf=%s, timeout=%us, volume=%u, MQTT=%s:%u\n",
+  Serial.printf("[settings] saved: WiFi SSID=%s, Bambuddy=%s, shelf=%s, timeout=%us, volume=%u, screensaver=%u/%umin, MQTT=%s:%u\n",
                 settings.wifi_ssid.c_str(), settings.bambuddy_url.c_str(),
                 settings.shelf_name.empty() ? "(first)" : settings.shelf_name.c_str(),
                 (unsigned) timeout_s, (unsigned) volume,
+                (unsigned) dim_min, (unsigned) sleep_min,
                 settings.mqtt_host.empty() ? "(disabled)" : settings.mqtt_host.c_str(),
                 (unsigned) mqtt_port);
   return true;

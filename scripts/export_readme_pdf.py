@@ -1,11 +1,11 @@
-"""Render README.md to BambuTagger-ShelfBuddy-en.pdf for the repository root.
+"""Render a README (default README.md) to a PDF for the repository root.
 
 Equivalent headless export of the README (VS Code "Markdown PDF: Export (pdf)"
 styling defaults: A4, 1cm margins, GitHub-like markdown body) so the PDF can be
 refreshed non-interactively before a push. Requires `markdown-it-py` and a
 Chrome/Chromium/Edge executable (found automatically or via --chrome).
 
-Usage: python scripts/export_readme_pdf.py [--chrome PATH] [--output PATH]
+Usage: python scripts/export_readme_pdf.py [--chrome PATH] [--readme PATH] [--output PATH]
 """
 from __future__ import annotations
 
@@ -81,8 +81,8 @@ def render_markdown(markdown_text: str) -> str:
     return md.render(markdown_text)
 
 
-def export_pdf(chrome: str, output: Path) -> None:
-    body = render_markdown(README.read_text(encoding="utf-8"))
+def export_pdf(chrome: str, output: Path, readme: Path = README) -> None:
+    body = render_markdown(readme.read_text(encoding="utf-8"))
     base = ROOT.as_uri() + "/"
     html = (
         "<!doctype html><html><head><meta charset='utf-8'>"
@@ -94,6 +94,9 @@ def export_pdf(chrome: str, output: Path) -> None:
     html_path.write_text(html, encoding="utf-8")
     profile = tmp_dir / "chrome-profile"
     output.parent.mkdir(parents=True, exist_ok=True)
+    # Chrome may silently keep an existing PDF; remove it so a stale export is
+    # never mistaken for the freshly rendered README.
+    output.unlink(missing_ok=True)
     cmd = [
         chrome,
         "--headless=new",
@@ -116,10 +119,11 @@ def export_pdf(chrome: str, output: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chrome", default=None)
+    parser.add_argument("--readme", default=str(README))
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT))
     args = parser.parse_args()
-    output = Path(args.output)
-    export_pdf(find_chrome(args.chrome), output)
+    output = Path(args.output).resolve()
+    export_pdf(find_chrome(args.chrome), output, Path(args.readme).resolve())
     size = output.stat().st_size
     extra = ""
     try:

@@ -1,5 +1,6 @@
 #include "display.h"
 #include "config.h"
+#include "screensaver.h"
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -114,7 +115,8 @@ static void lvglTouchRead(lv_indev_t *indev, lv_indev_data_t *data) {
   static int32_t last_x = 0;
   static int32_t last_y = 0;
   uint16_t x = 0, y = 0;
-  const bool pressed = s_lcd.getTouch(&x, &y);
+  bool pressed = s_lcd.getTouch(&x, &y);
+  if (screensaverHandleTouch(pressed)) pressed = false;
   if (pressed) {
     last_x = x;
     last_y = y;
@@ -156,3 +158,7 @@ void displayInit() {
 
 lv_display_t *displayGetLvDisplay() { return s_disp; }
 lv_indev_t *displayGetLvIndev() { return s_indev; }
+
+void displaySetBrightness(uint8_t brightness) {
+  s_lcd.setBrightness(brightness);
+}

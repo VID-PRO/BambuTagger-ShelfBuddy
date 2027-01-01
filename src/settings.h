@@ -13,6 +13,8 @@ struct ShelfSettings {
   std::string shelf_name;  // top-level Bambuddy location shown on this display
   uint16_t highlight_timeout_s = 10;
   uint8_t volume = 60;     // speaker volume 0-100 for scan confirmation chime
+  uint16_t dim_timeout_min = SHELF_DIM_TIMEOUT_DEFAULT_MIN;      // 0 = never
+  uint16_t sleep_timeout_min = SHELF_SLEEP_TIMEOUT_DEFAULT_MIN;  // 0 = never
   std::string mqtt_host;   // Home Assistant MQTT broker; empty = disabled
   uint16_t mqtt_port = MQTT_DEFAULT_PORT;
   std::string mqtt_username;

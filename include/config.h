@@ -73,6 +73,14 @@
 #define SHELF_VOLUME_DEFAULT 60
 #define SHELF_VOLUME_MAX     100
 
+// Backlight / screensaver: awake 100 %, dim 20 %, sleep backlight off.
+// Timeouts are in minutes and stored in NVS; 0 = never.
+#define SHELF_BACKLIGHT_AWAKE 255
+#define SHELF_BACKLIGHT_DIM_PCT 20
+#define SHELF_DIM_TIMEOUT_DEFAULT_MIN 5
+#define SHELF_SLEEP_TIMEOUT_DEFAULT_MIN 10
+#define SHELF_SCREEN_TIMEOUT_MAX_MIN 1440
+
 // I2C temperature/humidity sensor on the DEBUG header (UART0 pins are free
 // because Serial uses USB-CDC). Pin 3 (GPIO43, ESP_TXD) = SDA, pin 4
 // (GPIO44, ESP_RXD) = SCL, pin 2 = +3.3 V, pin 7 = GND.

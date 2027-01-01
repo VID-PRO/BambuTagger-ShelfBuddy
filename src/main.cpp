@@ -11,6 +11,7 @@
 #include "display.h"
 #include "ota.h"
 #include "rfid.h"
+#include "screensaver.h"
 #include "settings.h"
 #include "ui.h"
 #include "web_server.h"
@@ -35,6 +36,7 @@ void setup() {
 
   wifiPortalBegin();
   displayInit();
+  screensaverBegin();
   uiBegin();
 
   shelfApiBegin();
@@ -78,6 +80,7 @@ void loop() {
   webLoop();
   rfidLoop();
 
+  screensaverLoop();
   uiLoop();
   lv_timer_handler();
   delay(5);

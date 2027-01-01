@@ -466,8 +466,8 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
               <div class="card-head">
                 <div>
                   <div class="eyebrow">Anzeige</div>
-                  <h2 class="card-title">Hervorhebung</h2>
-                  <p class="card-sub">Wie lange ein gescannter Spool auf dem Display markiert bleibt, bevor die Hervorhebung automatisch verschwindet.</p>
+                  <h2 class="card-title">Hervorhebung &amp; Screensaver</h2>
+                  <p class="card-sub">Timeout f&#252;r die Scan-Hervorhebung sowie Dimmen/Schlafen des Backlights nach Inaktivit&#228;t.</p>
                 </div>
               </div>
               <div class="field" style="max-width:320px">
@@ -479,6 +479,16 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
                 <label class="field-label" for="timeoutS">Timeout (Sekunden)</label>
                 <input class="input" type="number" id="timeoutS" min="1" max="3600" step="1">
                 <p class="field-hint">1–3600 Sekunden, Standard 10.</p>
+              </div>
+              <div class="field" style="max-width:280px">
+                <label class="field-label" for="dimTimeout">Dimmen nach (Minuten)</label>
+                <input class="input" type="number" id="dimTimeout" min="0" max="1440" step="1">
+                <p class="field-hint">0 = nie. Standard 5 Minuten; Backlight auf 20 %.</p>
+              </div>
+              <div class="field" style="max-width:280px">
+                <label class="field-label" for="sleepTimeout">Schlafen nach (Minuten)</label>
+                <input class="input" type="number" id="sleepTimeout" min="0" max="1440" step="1">
+                <p class="field-hint">0 = nie. Standard 10 Minuten; Backlight aus. Tippen weckt das Display.</p>
               </div>
               <div class="field" style="max-width:320px;margin-bottom:0">
                 <label class="field-label" for="volume">Lautstärke <span id="volumeVal" class="muted">60 %</span></label>
@@ -1057,6 +1067,8 @@ async function loadSettings() {
     configuredShelf = s.shelf_name || '';
     populateShelfSelect(configuredShelf);
     $('timeoutS').value = s.highlight_timeout_s ?? 10;
+    $('dimTimeout').value = s.dim_timeout_min ?? 5;
+    $('sleepTimeout').value = s.sleep_timeout_min ?? 10;
     $('volume').value = s.volume ?? 60;
     updateVolumeLabel();
     $('mqttHost').value = s.mqtt_host || '';
@@ -1111,6 +1123,18 @@ $('formSettings').onsubmit = async (ev) => {
     msg.className = 'msg err';
     return;
   }
+  const dimValue = parseInt($('dimTimeout').value, 10);
+  if (!Number.isFinite(dimValue) || dimValue < 0 || dimValue > 1440) {
+    msg.textContent = 'Dimmen nach muss zwischen 0 und 1440 Minuten liegen.';
+    msg.className = 'msg err';
+    return;
+  }
+  const sleepValue = parseInt($('sleepTimeout').value, 10);
+  if (!Number.isFinite(sleepValue) || sleepValue < 0 || sleepValue > 1440) {
+    msg.textContent = 'Schlafen nach muss zwischen 0 und 1440 Minuten liegen.';
+    msg.className = 'msg err';
+    return;
+  }
   const volumeValue = parseInt($('volume').value, 10);
   if (!Number.isFinite(volumeValue) || volumeValue < 0 || volumeValue > 100) {
     msg.textContent = 'Lautstärke muss zwischen 0 und 100 liegen.';
@@ -1128,6 +1152,8 @@ $('formSettings').onsubmit = async (ev) => {
     bambuddy_url: $('bambuddyUrl').value.trim(),
     shelf_name: $('shelfName').value,
     highlight_timeout_s: timeoutValue,
+    dim_timeout_min: dimValue,
+    sleep_timeout_min: sleepValue,
     volume: volumeValue,
     mqtt_host: $('mqttHost').value.trim(),
     mqtt_port: mqttPort,

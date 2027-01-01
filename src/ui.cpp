@@ -3,6 +3,7 @@
 #include "climate.h"
 #include "config.h"
 #include "ota.h"
+#include "screensaver.h"
 #include "settings.h"
 #include "wifi_portal.h"
 #include "logo_small.h"
@@ -1335,7 +1336,7 @@ void saveCb(lv_event_t *e) {
     return;
   }
 
-  ShelfSettings cfg;
+  ShelfSettings cfg = settingsGet();
   cfg.wifi_ssid = ssid;
   cfg.wifi_password = pass;
   cfg.bambuddy_url = url;
@@ -1653,6 +1654,7 @@ void uiLoop() {
       now - s_ota_last_poll >= 200) {
     s_ota_last_poll = now;
     updateOtaModal();
+    if (otaSnapshot().busy) screensaverNoteActivity();
   }
 
   bool need_render = false;
@@ -1664,6 +1666,7 @@ void uiLoop() {
   }
   if (scan.revision != s_seen_scan_rev) {
     s_seen_scan_rev = scan.revision;
+    screensaverNoteActivity();  // a new tag scan wakes / keeps the display awake
     if (scan.found && scan.location_id > 0) focusLocation(scan.location_id);
     need_render = true;
   }

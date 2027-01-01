@@ -34,6 +34,7 @@
 | **Navigation** | Swipe **left/right** to switch between all shelves (wraps around); page indicator `1 / N` in the header. The configured shelf is selected first. |
 | **Header** | Embedded BambuTagger logo, shelf name, page indicator, occupied/total count and small status icons for **WiFi** and **Bambuddy** (green = connected, amber = reconnecting/stale, red = disconnected). |
 | **Settings** | Swipe **down** on the shelf view to open Settings. Configure WiFi SSID/password, Bambuddy URL and API key with the on-screen keyboard, pick the start shelf from the Bambuddy shelf list, and set the highlight timeout (1–3600 s, default 10 s). Values are stored in NVS and applied after the automatic restart. Swipe up or **Back** to close. |
+| **Screensaver** | After inactivity the backlight dims to 20 % (default 5 min) and then switches off completely (default 10 min). Both timeouts are configurable in the web UI under **Einstellungen → Anzeige** (minutes, `0` = never); a tap on the screen wakes it and is swallowed. RFID scans and running OTA updates keep the display awake. |
 | **RFID scanning** | RC522 reader on the 8-pin I/O connector (SPI). Scan a spool tag: ShelfBuddy looks up the spool in Bambuddy (`GET /api/v1/inventory/spools/by-tag?tag_uid=…`). If the spool has a location, the display switches to its shelf page and highlights the location tile with an accent border for the configured timeout (default 10 s). If the spool has no location yet, ShelfBuddy automatically assigns it to the first free storage location of the configured shelf (`PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}`); if that shelf is full, the next shelf with free slots is used and shown. The assigned tile is highlighted. If no shelf has a free slot (or the assignment fails), free tiles can still be tapped manually. |
 | **WLED feedback** | On tag scan ShelfBuddy uses Bambuddy's location WLED config via `POST /api/v1/inventory/wled-search/highlight`: a spool with a location lights that location; a spool without a location lights **all empty locations** of the corresponding shelf (the configured shelf, or the next shelf with free slots if it is full). The highlight is cleared after the configured highlight timeout. Requires WLED ranges configured on the storage locations in Bambuddy and WLED spool search enabled. |
 | **Sound** | A short two-tone confirmation chime plays through the onboard I2S speaker amplifier when an RFID scan finds a spool in Bambuddy. Volume (0–100, default 60; 0 = off) is set with a slider in the touchscreen Settings and in the web UI (with a **Ton testen** button). |
@@ -223,6 +224,8 @@ Connect to this AP, open the web UI and configure WiFi, Bambuddy URL/API key, sh
 | **Update** (Settings header) | Open the GitHub OTA dialog: shows installed/latest version, status and progress; **Check GitHub** fetches the latest release manifest, **Install vX** downloads and flashes `firmware.bin` with SHA-256 verification, then restarts automatically |
 | Web UI → System → Firmware-Update | Same GitHub OTA check/update with live percentage and status |
 | Web UI → Einstellungen → Lautstärke | Volume slider (0–100 %) and test sound with **Ton testen** |
+| Web UI → Einstellungen → Anzeige | Highlight timeout plus screensaver **Dimmen nach** (minutes, default 5, `0` = never) and **Schlafen nach** (minutes, default 10, `0` = never) |
+| Tap the display while dimmed/asleep | Wakes the display (full brightness) and restarts the inactivity timer; the wake tap is swallowed |
 | Scan a spool tag (RC522) | Look up the spool in Bambuddy; switch to its shelf and highlight its location tile (accent border, clears after the configured timeout). If the spool has no location, automatically assign it to the first free slot in the configured shelf; if that shelf is full, use and show the next shelf with free slots |
 | Tap a free tile after a failed/no automatic assignment | Manually assign the spool to that storage location in Bambuddy (highlight clears after the configured timeout) |
 
@@ -274,7 +277,8 @@ include/lv_conf.h       LVGL 9.5 configuration
 include/secrets.example.h  Template for git-ignored secrets.h
 src/main.cpp            Startup order, mDNS, ArduinoOTA, main loop
 src/wifi_portal.cpp/.h  WiFi station connection + fallback setup AP
-src/display.cpp/.h      LovyanGFX WT32-SC01 Plus panel + touch + LVGL integration
+src/display.cpp/.h      LovyanGFX WT32-SC01 Plus panel + touch + LVGL integration, backlight brightness
+src/screensaver.cpp/.h  Screensaver (dim 20 %, sleep, touch wake, activity reset)
 src/api.cpp/.h          Bambuddy polling task, tag lookup/location assignment, WLED highlight, shelf model
 src/rfid.cpp/.h         Minimal RC522 SPI driver (UID read, polling)
 src/audio.cpp/.h        I2S speaker chime for successful scans (async task)
@@ -285,7 +289,7 @@ src/web_server.cpp/.h   HTTP server and JSON API (/api/status, /api/shelves, /ap
 src/web_assets.cpp/.h   Embedded web UI (generated from web/index.html)
 web/index.html          Web UI source (embedded via scripts/embed_web.py)
 scripts/embed_web.py    Embeds web/index.html + logos/icons into src/web_assets.cpp/.h
-scripts/export_readme_pdf.py  Renders README.md to BambuTagger-ShelfBuddy-en.pdf (headless Chrome/Edge)
+scripts/export_readme_pdf.py  Renders README.md/README-de.md to BambuTagger-ShelfBuddy-en.pdf/-de.pdf (headless Chrome/Edge)
 scripts/version.py      PlatformIO extra script: injects the version from the release tag
 scripts/make_manifest.py Creates dist/firmware.json for GitHub OTA
 .github/workflows/release.yml  Builds and attaches firmware assets to GitHub releases
@@ -317,6 +321,7 @@ The workflow can also be started manually via **Actions → Release Firmware →
 - RC522 supply voltage: the 8-pin I/O connector's pin 1 is **+5 V**. A standard RC522 module is a 3.3 V device — power it from 3.3 V (DEBUG connector pin 2 or a 3.3 V pad) unless your module explicitly supports 5 V input with an onboard regulator. All SPI and RST lines are 3.3 V logic.
 - WLED feedback uses the WLED URL, segment, first LED and LED count configured per storage location in Bambuddy (`wled_config`); ShelfBuddy does not talk to WLED directly. For spools without a location all free locations of the target shelf are sent to Bambuddy's highlight endpoint and cleared again when the display highlight times out.
 - If a scanned spool has no location in Bambuddy, ShelfBuddy automatically assigns it to the first free storage location of the configured shelf (`PATCH /api/v1/inventory/spools/{id}` with `{"location_id": N}`), or to the next shelf with free slots when the configured shelf is full, then refreshes the shelf and shows the assigned shelf. If no shelf has a free slot or the request fails, free storage locations are marked with a `+` and can be tapped manually. Scanned tags are looked up by their 4- or 7-byte UID (uppercase hex) via `by-tag`. The start shelf (`shelf_name`, selectable from the Bambuddy shelf list) and highlight timeout (`timeout_s`) are stored in NVS and can be changed in the touchscreen Settings or the web UI.
+- The screensaver timeouts are also stored in NVS (`dim_min` / `sleep_min`, minutes, `0` = never; defaults 5/10). Dimming lowers the backlight to 20 %, sleeping to 0 %; the values take effect after **Save & Restart**. RFID scans and running GitHub OTA updates reset the timer.
 - If display colours look inverted, toggle `cfg.invert` in `src/display.cpp`. If the image or touch is rotated/mirrored on your board revision, adjust `LCD_ROTATION` in `include/config.h` or the `offset_rotation` fields in `src/display.cpp`.
 - The hostname defaults to `bambutagger-shelfbuddy` (`SHELFBUDDY_HOSTNAME` in `include/config.h`).
 - Fallback setup AP: SSID `BambuTagger-ShelfBuddy`, password `987654321`, web UI at `http://192.168.4.1/`. It opens immediately when no WiFi SSID is configured, otherwise after 15 seconds without a station connection, and closes as soon as the station connects.
