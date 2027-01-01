@@ -71,11 +71,11 @@ struct GridLayout {
 // ---- Settings page widgets --------------------------------------------------
 lv_obj_t *s_settings = nullptr;
 lv_obj_t *s_net_status = nullptr;
-lv_obj_t *s_field_lbl[7] = {};
+lv_obj_t *s_field_lbl[9] = {};
 lv_obj_t *s_volume_slider = nullptr;
 lv_obj_t *s_volume_lbl = nullptr;
 lv_obj_t *s_msg = nullptr;
-std::string s_draft[7];
+std::string s_draft[9];
 uint32_t s_reboot_at = 0;
 uint32_t s_highlight_timeout_ms = 10000;
 
@@ -472,13 +472,15 @@ void updateFieldLabels() {
       lv_label_set_text(s_volume_lbl, vb);
     }
   }
-  for (int i = 0; i < 6; i++) {
-    if (s_field_lbl[i] == nullptr) continue;
+  for (int i = 0; i < 9; i++) {
+    if (i == 6 || s_field_lbl[i] == nullptr) continue;
     std::string text;
     if (i == 4)
       text = s_draft[i].empty() ? "(first shelf)" : s_draft[i];
     else if (i == 5)
       text = s_draft[i].empty() ? "(not set)" : s_draft[i] + " s";
+    else if (i == 7 || i == 8)
+      text = s_draft[i].empty() ? "(not set)" : s_draft[i] + " min";
     else if (i == 1 || i == 3)
       text = masked(s_draft[i]);
     else
@@ -914,7 +916,7 @@ void kbShiftCb(lv_event_t *e) {
 
 void kbDoneCb(lv_event_t *e) {
   (void) e;
-  if (s_kb_field >= 0 && s_kb_field < 7 && s_kb_ta != nullptr) {
+  if (s_kb_field >= 0 && s_kb_field < 9 && s_kb_ta != nullptr) {
     const char *txt = lv_textarea_get_text(s_kb_ta);
     s_draft[s_kb_field] = txt ? txt : "";
     updateFieldLabels();
@@ -1029,15 +1031,23 @@ void buildKeyboard(lv_obj_t *card) {
 }
 
 void openKeyboard(int field) {
-  if (s_kb_modal == nullptr || s_kb_ta == nullptr || field < 0 || field > 6) return;
+  if (s_kb_modal == nullptr || s_kb_ta == nullptr || field < 0 || field > 8) return;
   s_kb_field = field;
-  static const char *const TITLES[7] = {"WiFi SSID", "WiFi password", "Bambuddy URL",
-                                        "Bambuddy API key", "Shelf name",
-                                        "Highlight timeout (s)", "Volume (0-100)"};
+  static const char *const TITLES[9] = {"WiFi SSID",
+                                        "WiFi password",
+                                        "Bambuddy URL",
+                                        "Bambuddy API key",
+                                        "Shelf name",
+                                        "Highlight timeout (s)",
+                                        "Volume (0-100)",
+                                        "Dim after (minutes, 0=off)",
+                                        "Sleep after (minutes, 0=off)"};
   lv_label_set_text(s_kb_title, TITLES[field]);
   lv_textarea_set_password_mode(s_kb_ta, field == 1 || field == 3);
   lv_textarea_set_max_length(
-      s_kb_ta, field == 5 ? 4 : (field == 6 ? 3 : (field == 4 ? 64 : 160)));
+      s_kb_ta, (field == 5 || field == 7 || field == 8)
+                   ? 4
+                   : (field == 6 ? 3 : (field == 4 ? 64 : 160)));
   lv_textarea_set_text(s_kb_ta, s_draft[field].c_str());
   lv_textarea_set_cursor_pos(s_kb_ta, LV_TEXTAREA_CURSOR_LAST);
   lv_obj_remove_flag(s_kb_modal, LV_OBJ_FLAG_HIDDEN);
@@ -1303,6 +1313,8 @@ void saveCb(lv_event_t *e) {
   const std::string shelf_name = trimCopy(s_draft[4]);
   const std::string timeout_txt = trimCopy(s_draft[5]);
   const std::string volume_txt = trimCopy(s_draft[6]);
+  const std::string dim_txt = trimCopy(s_draft[7]);
+  const std::string sleep_txt = trimCopy(s_draft[8]);
 
   if (ssid.empty()) {
     lv_label_set_text(s_msg, "WiFi SSID must not be empty.");
@@ -1335,6 +1347,22 @@ void saveCb(lv_event_t *e) {
     lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
     return;
   }
+  char *dim_end = nullptr;
+  const long dim_min = strtol(dim_txt.c_str(), &dim_end, 10);
+  if (dim_txt.empty() || dim_end == dim_txt.c_str() || *dim_end != '\0' || dim_min < 0 ||
+      dim_min > SHELF_SCREEN_TIMEOUT_MAX_MIN) {
+    lv_label_set_text(s_msg, "Dim time must be 0-1440 minutes.");
+    lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
+    return;
+  }
+  char *sleep_end = nullptr;
+  const long sleep_min = strtol(sleep_txt.c_str(), &sleep_end, 10);
+  if (sleep_txt.empty() || sleep_end == sleep_txt.c_str() || *sleep_end != '\0' ||
+      sleep_min < 0 || sleep_min > SHELF_SCREEN_TIMEOUT_MAX_MIN) {
+    lv_label_set_text(s_msg, "Sleep time must be 0-1440 minutes.");
+    lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
+    return;
+  }
 
   ShelfSettings cfg = settingsGet();
   cfg.wifi_ssid = ssid;
@@ -1344,6 +1372,8 @@ void saveCb(lv_event_t *e) {
   cfg.shelf_name = shelf_name;
   cfg.highlight_timeout_s = static_cast<uint16_t>(timeout_s);
   cfg.volume = static_cast<uint8_t>(volume);
+  cfg.dim_timeout_min = static_cast<uint16_t>(dim_min);
+  cfg.sleep_timeout_min = static_cast<uint16_t>(sleep_min);
   if (!settingsSave(cfg)) {
     lv_label_set_text(s_msg, "Could not save settings.");
     lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
@@ -1396,13 +1426,19 @@ void buildSettingsPage() {
   s_net_status = makeLabel(s_settings, 10, 52, 300, 14, "", &lv_font_montserrat_12, C_MUTED);
   lv_label_set_long_mode(s_net_status, LV_LABEL_LONG_DOT);
 
-  static const char *const FIELD_NAMES[7] = {"WiFi SSID", "WiFi password", "Bambuddy URL",
-                                             "Bambuddy API key", "Shelf name",
-                                             "Highlight timeout (s)", "Volume (0-100)"};
-  const int row_y[7] = {68, 108, 148, 188, 228, 268, 308};
-  for (int i = 0; i < 7; i++) {
-    makeLabel(s_settings, 12, row_y[i], 296, 14, FIELD_NAMES[i], &lv_font_montserrat_12, C_MUTED);
-    lv_obj_t *field = makeBox(s_settings, 10, row_y[i] + 14, 300, 24, 0x2D2D2D, 8, 1, C_BORDER);
+  static const char *const FIELD_NAMES[9] = {
+      "WiFi SSID", "WiFi password", "Bambuddy URL", "Bambuddy API key",
+      "Shelf name", "Highlight timeout (s)", "Volume (0-100)",
+      "Dim (min, 0=off)", "Sleep (min, 0=off)"};
+  // 8 rows: the two screensaver timeouts share the last row side by side.
+  const int row_y[8] = {66, 102, 138, 174, 210, 246, 282, 318};
+  for (int i = 0; i < 9; i++) {
+    const int ry = row_y[i <= 6 ? i : 7];
+    const int fx = (i == 8) ? 164 : 10;
+    const int fw = (i >= 7) ? 146 : 300;
+    makeLabel(s_settings, fx + 2, ry, fw - 4, 14, FIELD_NAMES[i],
+              &lv_font_montserrat_12, C_MUTED);
+    lv_obj_t *field = makeBox(s_settings, fx, ry + 14, fw, 22, 0x2D2D2D, 8, 1, C_BORDER);
     if (i == 6) {
       s_volume_slider = lv_slider_create(field);
       lv_obj_set_pos(s_volume_slider, 8, 7);
@@ -1420,24 +1456,27 @@ void buildSettingsPage() {
       lv_obj_set_style_radius(s_volume_slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
       lv_obj_set_style_pad_all(s_volume_slider, 3, LV_PART_KNOB);
       lv_obj_add_event_cb(s_volume_slider, volumeSliderCb, LV_EVENT_VALUE_CHANGED, nullptr);
-      s_volume_lbl = makeLabel(field, 244, 3, 48, 18, "60 %", &lv_font_montserrat_12, C_TEXT);
+      s_volume_lbl = makeLabel(field, 244, 2, 48, 16, "60 %", &lv_font_montserrat_12, C_TEXT);
       lv_obj_set_style_text_align(s_volume_lbl, LV_TEXT_ALIGN_RIGHT, 0);
       continue;
     }
     lv_obj_add_flag(field, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(field, fieldClickCb, LV_EVENT_CLICKED, (void *) (intptr_t) i);
-    s_field_lbl[i] = makeLabel(field, 12, 3, 276, 18, "", &lv_font_montserrat_14, C_TEXT);
+    const int inner_x = (fw < 200) ? 8 : 12;
+    const int inner_w = fw - inner_x * 2;
+    s_field_lbl[i] =
+        makeLabel(field, inner_x, 2, inner_w, 18, "", &lv_font_montserrat_14, C_TEXT);
     lv_label_set_long_mode(s_field_lbl[i], LV_LABEL_LONG_DOT);
   }
 
-  lv_obj_t *save = makeBox(s_settings, 10, 350, 300, 34, C_ACCENT_D, 8, 1, C_ACCENT);
+  lv_obj_t *save = makeBox(s_settings, 10, 356, 300, 30, C_ACCENT_D, 8, 1, C_ACCENT);
   lv_obj_add_flag(save, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(save, saveCb, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t *save_lbl = makeLabel(save, 0, 7, 300, 20, "Save & Restart",
+  lv_obj_t *save_lbl = makeLabel(save, 0, 5, 300, 20, "Save & Restart",
                                  &lv_font_montserrat_16, C_TEXT);
   lv_obj_set_style_text_align(save_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
-  s_msg = makeLabel(s_settings, 10, 388, 300, 46, "", &lv_font_montserrat_12, C_MUTED);
+  s_msg = makeLabel(s_settings, 10, 389, 300, 44, "", &lv_font_montserrat_12, C_MUTED);
   lv_label_set_long_mode(s_msg, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_align(s_msg, LV_TEXT_ALIGN_CENTER, 0);
 
@@ -1545,6 +1584,8 @@ void uiBegin() {
   uint8_t volume = cfg.volume;
   if (volume > SHELF_VOLUME_MAX) volume = SHELF_VOLUME_DEFAULT;
   s_draft[6] = std::to_string(volume);
+  s_draft[7] = std::to_string(cfg.dim_timeout_min);
+  s_draft[8] = std::to_string(cfg.sleep_timeout_min);
   s_highlight_timeout_ms = static_cast<uint32_t>(timeout_s) * 1000u;
 
   s_root = lv_obj_create(lv_screen_active());
@@ -1650,11 +1691,21 @@ void uiLoop() {
     esp_restart();
   }
 
-  if (s_ota_modal != nullptr && !lv_obj_has_flag(s_ota_modal, LV_OBJ_FLAG_HIDDEN) &&
-      now - s_ota_last_poll >= 200) {
+  if (now - s_ota_last_poll >= 200) {
     s_ota_last_poll = now;
-    updateOtaModal();
-    if (otaSnapshot().busy) screensaverNoteActivity();
+    static bool s_ota_busy_prev = false;
+    const OtaState ota = otaSnapshot();
+    const bool modal_visible = s_ota_modal != nullptr &&
+                               !lv_obj_has_flag(s_ota_modal, LV_OBJ_FLAG_HIDDEN);
+    if (ota.busy && !s_ota_busy_prev && !modal_visible) {
+      // OTA was started from outside the touchscreen (web UI): bring up the
+      // OTA dialog automatically so the progress is visible on the display.
+      openOtaModal();
+    } else if (modal_visible) {
+      updateOtaModal();
+    }
+    s_ota_busy_prev = ota.busy;
+    if (ota.busy) screensaverNoteActivity();
   }
 
   bool need_render = false;
