@@ -666,6 +666,9 @@ void renderShelf() {
 
     const int count = occupied ? (int) slot.swatches.size() : 1;
     const int shown = count > 8 ? 8 : count;
+    const bool show_material = occupied && shown == 1 && !slot.swatches[0].material.empty();
+    if (show_material) area_h -= 14;
+    if (area_h <= 6 || area_w <= 6) return;
     const int sw_cols = full_row ? (shown <= 4 ? shown : 4)
                                  : (shown <= 1 ? 1 : (shown <= 4 ? 2 : 3));
     const int sw_rows = (shown + sw_cols - 1) / sw_cols;
@@ -696,6 +699,16 @@ void renderShelf() {
       const int sr = k / sw_cols;
       makeBox(tile, ox + sc * (mini + sw_gap), oy + sr * (mini + sw_gap), mini, mini,
               sw.rgb, LV_RADIUS_CIRCLE, 2, 0x6A6A6A);
+    }
+    if (show_material) {
+      const int mat_x = full_row ? (area_left + (area_w - 60) / 2 - inset) : (2 - inset);
+      const int mat_w = full_row ? 60 : tw - 4;
+      lv_obj_t *mat = makeLabel(tile, mat_x, th - 15 - inset, mat_w, 14,
+                                slot.swatches[0].material.c_str(),
+                                &lv_font_montserrat_12,
+                                highlighted ? C_TEXT : 0xB8B8B8);
+      lv_obj_set_style_text_align(mat, LV_TEXT_ALIGN_CENTER, 0);
+      lv_label_set_long_mode(mat, LV_LABEL_LONG_DOT);
     }
   };
 

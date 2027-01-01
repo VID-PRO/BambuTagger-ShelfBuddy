@@ -223,6 +223,7 @@ The header shows the BambuTagger logo on the left and two small status icons on 
 - Tiles are placed in a raster according to location names like `Row 1 Col 1`, `R1 C1`, `R1C1`, `Row1, Col1`, `1/1` (case-insensitive, also with `-`/`_`/`:` separators; falls back to a sequential grid when no Row/Col names exist).
 - Slots without a Row/Col name in a shelf that has a Row/Col raster (for example spools assigned directly to the parent shelf) are shown in their own full-width row(s) above the raster.
 - Locations with several spools show up to 8 colour swatches in one tile.
+- Each spool shows its material type (`PLA`, `PETG`, `TPU`, ...) below the colour swatch in the web UI / display preview, and below the swatch on the touchscreen for single-spool tiles.
 - RFID tag lookup and location assignment run on the background API task via a command queue; the LVGL loop is never blocked by HTTP requests. Scanned spools without a location are automatically assigned to the first free slot (respecting `max_spools`) of the configured shelf, or of the next shelf with free slots if the configured shelf is full; the display then jumps to that shelf and highlights the tile.
 - The UI is rebuilt only when the data, connection state or RFID scan state changes; LVGL buffers live in internal DMA RAM, JSON parsing uses PSRAM.
 

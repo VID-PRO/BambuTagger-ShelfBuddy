@@ -198,9 +198,13 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .tile.full-row .lbl{width:auto;max-width:45%;font-size:12.5px}
 .tile .lbl{color:var(--muted);font-size:11px;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile.occupied .lbl{color:var(--text-soft)}
-.swatches{display:flex;flex-wrap:wrap;gap:5px;align-items:center;justify-content:center;flex:1;align-content:center}
+.swatches{display:flex;flex-wrap:wrap;gap:6px 5px;align-items:center;justify-content:center;flex:1;align-content:center}
+.sw-item{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0}
 .sw{width:42px;height:42px;border-radius:50%;border:2px solid rgba(255,255,255,.28);display:inline-block;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.sw-mat{font-size:9px;line-height:1;letter-spacing:.04em;color:var(--muted);max-width:54px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile.occupied .sw-mat{color:var(--text-soft)}
 .tile.multi .sw{width:24px;height:24px}
+.tile.multi .sw-mat{font-size:7.5px;max-width:32px}
 .empty_circle{width:42px;height:42px;border-radius:50%;border:2px solid var(--line-strong);background:rgba(255,255,255,.02);display:inline-block}
 
 /* Live status rail / display preview */
@@ -234,8 +238,12 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .disp-tile.full-row .disp-sw,.disp-tile.full-row .disp-empty{width:26px;height:26px}
 .disp-tile .lbl{font-size:11px;color:#707070;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .disp-tile.occupied .lbl{color:#c8c8c8}
-.disp-sw{width:34px;height:34px;border-radius:50%;border:2px solid #6a6a6a;display:inline-block}
-.disp-tile.multi .disp-sw{width:22px;height:22px}
+.disp-swatches{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px 4px}
+.disp-sw-item{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0}
+.disp-sw{width:28px;height:28px;border-radius:50%;border:2px solid #6a6a6a;display:inline-block}
+.disp-mat{font-size:8px;line-height:1;letter-spacing:.02em;color:#b8b8b8;max-width:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.disp-tile.multi .disp-sw{width:16px;height:16px}
+.disp-tile.multi .disp-mat{font-size:6.5px;max-width:30px}
 .disp-empty{width:34px;height:34px;border-radius:50%;border:2px solid #3d3d3d;background:#1a1a1a;display:inline-block}
 .disp-foot{height:28px;background:#1e1e1e;display:flex;align-items:center;justify-content:center;font-size:12px;color:#707070}
 
@@ -697,7 +705,7 @@ function tileHtml(slot, placement) {
   const full = placement && placement.full ? ' full-row' : '';
   let inner = '';
   if (!sw.length) inner = '<span class="empty_circle"></span>';
-  else inner = sw.slice(0, 8).map(s => `<span class="sw" style="background:${hexColor(s.rgb)}" title="${escapeHtml([s.material, s.color_name, s.brand].filter(Boolean).join(' · ') || ('Spule #' + s.spool_id))}"></span>`).join('');
+  else inner = sw.slice(0, 8).map(s => `<span class="sw-item"><span class="sw" style="background:${hexColor(s.rgb)}" title="${escapeHtml([s.material, s.color_name, s.brand].filter(Boolean).join(' · ') || ('Spule #' + s.spool_id))}"></span><span class="sw-mat">${escapeHtml(s.material || '')}</span></span>`).join('');
   return `<div class="tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}${full}"${place}><div class="lbl" title="${title}">${label}</div><div class="swatches">${inner}</div></div>`;
 }
 function dispTileHtml(slot, placement) {
@@ -707,8 +715,8 @@ function dispTileHtml(slot, placement) {
   const full = placement && placement.full ? ' full-row' : '';
   let inner = '';
   if (!sw.length) inner = '<span class="disp-empty"></span>';
-  else inner = sw.slice(0, 4).map(s => `<span class="disp-sw" style="background:${hexColor(s.rgb)}"></span>`).join('');
-  return `<div class="disp-tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}${full}"${place}><div class="lbl">${label}</div>${inner}</div>`;
+  else inner = sw.slice(0, 8).map(s => `<span class="disp-sw-item"><span class="disp-sw" style="background:${hexColor(s.rgb)}"></span><span class="disp-mat">${escapeHtml(s.material || '')}</span></span>`).join('');
+  return `<div class="disp-tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}${full}"${place}><div class="lbl">${label}</div><div class="disp-swatches">${inner}</div></div>`;
 }
 
 let lastStatus = null;
