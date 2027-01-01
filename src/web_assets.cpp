@@ -196,15 +196,16 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .tile.occupied{background:var(--panel-3);border-color:var(--line-strong)}
 .tile.full-row{flex-direction:row;justify-content:center;gap:16px;min-height:64px;padding:10px 16px}
 .tile.full-row .lbl{width:auto;max-width:45%;font-size:12.5px}
+.tile.full-row.multi .sw-mat{font-size:8px;max-width:60px}
 .tile .lbl{color:var(--muted);font-size:11px;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile.occupied .lbl{color:var(--text-soft)}
 .swatches{display:flex;flex-wrap:wrap;gap:6px 5px;align-items:center;justify-content:center;flex:1;align-content:center}
 .sw-item{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0}
 .sw{width:42px;height:42px;border-radius:50%;border:2px solid rgba(255,255,255,.28);display:inline-block;box-shadow:0 4px 12px rgba(0,0,0,.25)}
-.sw-mat{font-size:9px;line-height:1;letter-spacing:.04em;color:var(--muted);max-width:54px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw-mat{font-size:9px;line-height:1;letter-spacing:.04em;color:var(--muted);max-width:62px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile.occupied .sw-mat{color:var(--text-soft)}
 .tile.multi .sw{width:24px;height:24px}
-.tile.multi .sw-mat{font-size:7.5px;max-width:32px}
+.tile.multi .sw-mat{font-size:7.5px;max-width:38px}
 .empty_circle{width:42px;height:42px;border-radius:50%;border:2px solid var(--line-strong);background:rgba(255,255,255,.02);display:inline-block}
 
 /* Live status rail / display preview */
@@ -244,6 +245,8 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .disp-mat{font-size:8px;line-height:1;letter-spacing:.02em;color:#b8b8b8;max-width:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .disp-tile.multi .disp-sw{width:16px;height:16px}
 .disp-tile.multi .disp-mat{font-size:6.5px;max-width:30px}
+.disp-tile.full-row.multi .disp-sw{width:25px;height:25px}
+.disp-tile.full-row.multi .disp-mat{font-size:7px;max-width:34px}
 .disp-empty{width:34px;height:34px;border-radius:50%;border:2px solid #3d3d3d;background:#1a1a1a;display:inline-block}
 .disp-foot{height:28px;background:#1e1e1e;display:flex;align-items:center;justify-content:center;font-size:12px;color:#707070}
 
@@ -568,6 +571,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
               <div class="preview-row"><span>Bambuddy</span><b id="railBuddy">–</b></div>
               <div class="preview-row"><span>Regal</span><b id="railShelf">–</b></div>
               <div class="preview-row"><span>Belegt</span><b id="railFilled">–</b></div>
+              <div class="preview-row" id="railScanRow" style="display:none"><span>Scan</span><b id="railScan">–</b></div>
             </div>
             <div class="preview-divider"></div>
             <div class="display-frame-wrap">
@@ -629,6 +633,17 @@ function escapeHtml(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 function hexColor(rgb) { return '#' + (Number(rgb) >>> 0).toString(16).padStart(6, '0'); }
+function swatchStyle(rgb, pct) {
+  const color = hexColor(rgb);
+  if (pct === undefined || pct === null || pct < 0) return `background:${color}`;
+  const p = Math.max(0, Math.min(100, Number(pct)));
+  return `background:linear-gradient(to top, rgba(0,0,0,0) 0%, rgba(0,0,0,0) ${p}%, rgba(0,0,0,.68) ${p}%, rgba(0,0,0,.68) 100%), ${color}`;
+}
+function spoolMatLabel(s) {
+  const mat = s.material || '';
+  const pct = (s.fill_pct !== undefined && s.fill_pct !== null && s.fill_pct >= 0) ? ` ${s.fill_pct}%` : '';
+  return escapeHtml(mat + pct);
+}
 function parseRowCol(name) {
   const s = String(name || '').trim();
   if (!s) return null;
@@ -641,10 +656,11 @@ function compactName(name) {
   const p = parseRowCol(name);
   return p ? `R${p.r} C${p.c}` : (name || '?');
 }
-function computeGrid(slots) {
+function computeGrid(slots, shelfId) {
   const n = slots.length;
   const parsed = slots.map(s => parseRowCol(s.name));
   const extras = [];
+  const loose = [];
   const cells = new Array(n).fill(null);
   let maxRows = 0, maxCols = 0;
   parsed.forEach((p, i) => {
@@ -652,21 +668,36 @@ function computeGrid(slots) {
       cells[i] = p;
       maxRows = Math.max(maxRows, p.r);
       maxCols = Math.max(maxCols, p.c);
-    } else {
+    } else if (slots[i].id === shelfId) {
+      // Spools assigned directly to the parent shelf (no exact Row/Col location).
       extras.push(i);
+    } else {
+      loose.push(i);
     }
   });
   if (maxRows > 0 && maxCols > 0) {
-    return { cols: maxCols, rasterRows: maxRows, rows: maxRows + extras.length, extras, cells };
+    let rows = maxRows;
+    let pos = maxRows * maxCols;
+    loose.forEach(idx => {
+      const r = Math.floor(pos / maxCols) + 1;
+      const c = (pos % maxCols) + 1;
+      cells[idx] = { r, c };
+      rows = Math.max(rows, r);
+      pos++;
+    });
+    return { cols: maxCols, rasterRows: rows, rows: rows + extras.length, extras, cells };
   }
-  // No Row/Col names anywhere: sequential grid for all slots.
+  // No Row/Col names: sequential grid for the remaining (non-parent) slots.
+  if (!loose.length) {
+    return { cols: 1, rasterRows: 0, rows: extras.length, extras, cells };
+  }
   let cols = 1;
-  while (cols < 5 && cols * cols < n) cols++;
-  const rows = Math.max(1, Math.ceil(n / cols));
-  return {
-    cols, rasterRows: rows, rows, extras: [],
-    cells: slots.map((_, i) => ({ r: Math.floor(i / cols) + 1, c: (i % cols) + 1 }))
-  };
+  while (cols < 5 && cols * cols < loose.length) cols++;
+  const rows = Math.max(1, Math.ceil(loose.length / cols));
+  loose.forEach((idx, k) => {
+    cells[idx] = { r: Math.floor(k / cols) + 1, c: (k % cols) + 1 };
+  });
+  return { cols, rasterRows: rows, rows: rows + extras.length, extras, cells };
 }
 function gridPlacement(grid, i) {
   const e = grid.extras.indexOf(i);
@@ -705,7 +736,10 @@ function tileHtml(slot, placement) {
   const full = placement && placement.full ? ' full-row' : '';
   let inner = '';
   if (!sw.length) inner = '<span class="empty_circle"></span>';
-  else inner = sw.slice(0, 8).map(s => `<span class="sw-item"><span class="sw" style="background:${hexColor(s.rgb)}" title="${escapeHtml([s.material, s.color_name, s.brand].filter(Boolean).join(' · ') || ('Spule #' + s.spool_id))}"></span><span class="sw-mat">${escapeHtml(s.material || '')}</span></span>`).join('');
+  else inner = sw.slice(0, 8).map(s => {
+    const tip = [s.material, s.color_name, s.brand, (s.fill_pct >= 0 ? s.fill_pct + ' % rest' : '')].filter(Boolean).join(' · ') || ('Spule #' + s.spool_id);
+    return `<span class="sw-item"><span class="sw" style="${swatchStyle(s.rgb, s.fill_pct)}" title="${escapeHtml(tip)}"></span><span class="sw-mat">${spoolMatLabel(s)}</span></span>`;
+  }).join('');
   return `<div class="tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}${full}"${place}><div class="lbl" title="${title}">${label}</div><div class="swatches">${inner}</div></div>`;
 }
 function dispTileHtml(slot, placement) {
@@ -715,7 +749,10 @@ function dispTileHtml(slot, placement) {
   const full = placement && placement.full ? ' full-row' : '';
   let inner = '';
   if (!sw.length) inner = '<span class="disp-empty"></span>';
-  else inner = sw.slice(0, 8).map(s => `<span class="disp-sw-item"><span class="disp-sw" style="background:${hexColor(s.rgb)}"></span><span class="disp-mat">${escapeHtml(s.material || '')}</span></span>`).join('');
+  else inner = sw.slice(0, 8).map(s => {
+    const tip = [s.material, s.color_name, s.brand, (s.fill_pct >= 0 ? s.fill_pct + ' % rest' : '')].filter(Boolean).join(' · ');
+    return `<span class="disp-sw-item"><span class="disp-sw" style="${swatchStyle(s.rgb, s.fill_pct)}" title="${escapeHtml(tip)}"></span><span class="disp-mat">${escapeHtml(s.material || '')}</span></span>`;
+  }).join('');
   return `<div class="disp-tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}${full}"${place}><div class="lbl">${label}</div><div class="disp-swatches">${inner}</div></div>`;
 }
 
@@ -761,7 +798,7 @@ function renderShelfViews() {
   const sh = shelves[shelfIndex];
   const slots = sh.slots || [];
   const filled = slots.filter(s => (s.swatches || []).length > 0).length;
-  const grid = computeGrid(slots);
+  const grid = computeGrid(slots, sh.id);
   const tilesHtml = slots.length
     ? slots.map((slot, i) => tileHtml(slot, gridPlacement(grid, i))).join('')
     : '<div class="muted small">Keine Lagerorte auf diesem Regal.</div>';
@@ -800,8 +837,9 @@ function renderShelfViews() {
   const dfilled = dslots.filter(s => (s.swatches || []).length > 0).length;
   $('dispName').textContent = disp.name || disp.path || 'Shelf';
   $('dispPage').textContent = `${dispIdx + 1} / ${shelves.length}`;
-  $('dispSub').textContent = `${dfilled} / ${dslots.length} filled`;
-  const dgrid = computeGrid(dslots);
+  const dmats = [...new Set(dslots.flatMap(s => (s.swatches || []).map(w => w.material).filter(Boolean)))];
+  $('dispSub').textContent = `${dfilled} / ${dslots.length} filled` + (dmats.length ? ' · ' + dmats.join(', ') : '');
+  const dgrid = computeGrid(dslots, disp.id);
   $('dispGrid').style.gridTemplateColumns = `repeat(${dgrid.cols}, minmax(0, 1fr))`;
   $('dispGrid').style.gridTemplateRows = dgrid.extras.length
     ? `repeat(${dgrid.extras.length}, 44px) repeat(${dgrid.rasterRows}, minmax(0, 1fr))`
@@ -851,6 +889,18 @@ async function refreshStatus() {
     $('factMdns').textContent = (s.hostname || 'bambutagger-shelfbuddy') + '.local';
     $('factVer').textContent = 'v' + (s.version || '–');
     $('factBuddyUrl').textContent = s.bambuddy_url || '–';
+    const scanRow = $('railScanRow');
+    if (scanRow) {
+      if (s.scan_active && s.scan_found) {
+        scanRow.style.display = '';
+        $('railScan').textContent = [s.scan_brand, s.scan_material, s.scan_color].filter(Boolean).join(' · ') || 'Spule';
+      } else if (s.scan_active) {
+        scanRow.style.display = '';
+        $('railScan').textContent = 'Unbekannter Tag';
+      } else {
+        scanRow.style.display = 'none';
+      }
+    }
 
     $('sysVer').textContent = 'v' + (s.version || '–');
     $('sysUptime').textContent = fmtUptime(s.uptime_s);

@@ -243,39 +243,58 @@ bool parseRowCol(const std::string &name, int &row, int &col) {
   return true;
 }
 
-GridLayout layoutSlots(const std::vector<ShelfSlot> &slots) {
+GridLayout layoutSlots(const std::vector<ShelfSlot> &slots, int shelf_location_id) {
   GridLayout g;
   const int n = (int) slots.size();
   g.cells.assign(n, SlotCell(-1, -1));
   if (n == 0) return g;
 
   int max_row = 0, max_col = 0;
+  std::vector<int> loose;
   for (int i = 0; i < n; i++) {
     int r = 0, c = 0;
     if (parseRowCol(slots[i].name, r, c)) {
       g.cells[i] = SlotCell(r, c);
       if (r + 1 > max_row) max_row = r + 1;
       if (c + 1 > max_col) max_col = c + 1;
-    } else {
-      // Parent-shelf or other non-Row/Col slots are shown as their own
-      // full-width row above the raster.
+    } else if (slots[i].location_id == shelf_location_id) {
+      // Spools assigned directly to the parent shelf (no exact Row/Col
+      // location) are shown in their own full-width row above the raster.
       g.extra.push_back(i);
+    } else {
+      loose.push_back(i);
     }
   }
   if (max_row > 0 && max_col > 0) {
-    g.rows = max_row;
+    // Non-Row/Col child locations are placed after the raster.
+    int pos = max_row * max_col;
+    int rows = max_row;
+    for (int idx : loose) {
+      const int r = pos / max_col;
+      const int c = pos % max_col;
+      g.cells[idx] = SlotCell(r, c);
+      if (r + 1 > rows) rows = r + 1;
+      pos++;
+    }
+    g.rows = rows;
     g.cols = max_col;
     return g;
   }
 
-  // No Row/Col names at all: fallback to a sequential grid for all slots.
-  g.extra.clear();
+  // No Row/Col names at all: sequential grid for the non-parent slots.
+  if (loose.empty()) {
+    g.rows = 0;
+    g.cols = 1;
+    return g;
+  }
   int cols = 1;
-  while (cols < 5 && cols * cols < n) cols++;
-  const int rows = (n + cols - 1) / cols;
+  while (cols < 5 && cols * cols < (int) loose.size()) cols++;
+  const int rows = ((int) loose.size() + cols - 1) / cols;
   g.cols = cols;
   g.rows = rows;
-  for (int i = 0; i < n; i++) g.cells[i] = SlotCell(i / cols, i % cols);
+  for (int k = 0; k < (int) loose.size(); k++) {
+    g.cells[loose[k]] = SlotCell(k / cols, k % cols);
+  }
   return g;
 }
 
@@ -467,6 +486,36 @@ void slotClickCb(lv_event_t *e) {
   shelfApiAssignLocation(location_id);
 }
 
+uint32_t dimRgb(uint32_t rgb, float factor) {
+  int r = (rgb >> 16) & 0xFF;
+  int g = (rgb >> 8) & 0xFF;
+  int b = rgb & 0xFF;
+  r = static_cast<int>(r * factor);
+  g = static_cast<int>(g * factor);
+  b = static_cast<int>(b * factor);
+  return (static_cast<uint32_t>(r) << 16) | (static_cast<uint32_t>(g) << 8) |
+         static_cast<uint32_t>(b);
+}
+
+// Circular spool swatch with a vertical fill level (remaining filament).
+void drawSwatch(lv_obj_t *parent, int ox, int oy, int size, uint32_t rgb, int fill_pct) {
+  const int border = 2;
+  if (fill_pct < 0) {
+    makeBox(parent, ox, oy, size, size, rgb, LV_RADIUS_CIRCLE, border, 0x6A6A6A);
+    return;
+  }
+  if (fill_pct > 100) fill_pct = 100;
+  lv_obj_t *circle = makeBox(parent, ox, oy, size, size, dimRgb(rgb, 0.30f),
+                             LV_RADIUS_CIRCLE, border, 0x6A6A6A);
+  lv_obj_set_style_clip_corner(circle, true, 0);
+  const int inner = size - border * 2;
+  if (inner <= 0) return;
+  const int fill_h = (inner * fill_pct + 50) / 100;
+  if (fill_h > 0) {
+    makeBox(circle, 0, inner - fill_h, inner, fill_h, rgb, 0);
+  }
+}
+
 void renderShelf() {
   ShelfState snap = shelfApiSnapshot();
   lv_obj_clean(s_grid);
@@ -567,7 +616,25 @@ void renderShelf() {
       snprintf(sub_buf, sizeof(sub_buf), "Unknown tag %.16s", scan.tag_uid.c_str());
     }
   } else {
-    snprintf(sub_buf, sizeof(sub_buf), "%d / %d filled", filled, (int) sh.slots.size());
+    std::string mat_text;
+    std::vector<std::string> seen;
+    for (const auto &slot : sh.slots) {
+      for (const auto &sw : slot.swatches) {
+        if (sw.material.empty()) continue;
+        if (std::find(seen.begin(), seen.end(), sw.material) != seen.end()) continue;
+        seen.push_back(sw.material);
+        if (!mat_text.empty()) mat_text += ", ";
+        mat_text += sw.material;
+        if (mat_text.size() > 38) break;
+      }
+      if (mat_text.size() > 38) break;
+    }
+    if (!mat_text.empty()) {
+      snprintf(sub_buf, sizeof(sub_buf), "%d / %d filled: %s", filled,
+               (int) sh.slots.size(), mat_text.c_str());
+    } else {
+      snprintf(sub_buf, sizeof(sub_buf), "%d / %d filled", filled, (int) sh.slots.size());
+    }
   }
   if (wifiPortalApActive() && !scan.has_tag) {
     snprintf(sub_buf, sizeof(sub_buf), "AP: %s / %s", SHELFBUDDY_AP_SSID,
@@ -589,7 +656,7 @@ void renderShelf() {
   }
 
   constexpr int GAP = 6;
-  const GridLayout layout = layoutSlots(sh.slots);
+  const GridLayout layout = layoutSlots(sh.slots, sh.location_id);
   const int cols = layout.cols;
   const int rows = layout.rows;
   const int avail_w = 300;
@@ -666,8 +733,18 @@ void renderShelf() {
 
     const int count = occupied ? (int) slot.swatches.size() : 1;
     const int shown = count > 8 ? 8 : count;
-    const bool show_material = occupied && shown == 1 && !slot.swatches[0].material.empty();
-    if (show_material) area_h -= 14;
+    bool has_material = false;
+    if (occupied) {
+      for (int k = 0; k < shown; k++) {
+        if (!slot.swatches[k].material.empty()) {
+          has_material = true;
+          break;
+        }
+      }
+    }
+    const bool show_material =
+        occupied && has_material && (full_row ? shown <= 4 : shown == 1);
+    if (show_material) area_h -= 13;
     if (area_h <= 6 || area_w <= 6) return;
     const int sw_cols = full_row ? (shown <= 4 ? shown : 4)
                                  : (shown <= 1 ? 1 : (shown <= 4 ? 2 : 3));
@@ -697,18 +774,31 @@ void renderShelf() {
       const ShelfSwatch &sw = slot.swatches[k];
       const int sc = k % sw_cols;
       const int sr = k / sw_cols;
-      makeBox(tile, ox + sc * (mini + sw_gap), oy + sr * (mini + sw_gap), mini, mini,
-              sw.rgb, LV_RADIUS_CIRCLE, 2, 0x6A6A6A);
+      drawSwatch(tile, ox + sc * (mini + sw_gap), oy + sr * (mini + sw_gap), mini,
+                 sw.rgb, sw.fill_pct);
     }
     if (show_material) {
-      const int mat_x = full_row ? (area_left + (area_w - 60) / 2 - inset) : (2 - inset);
-      const int mat_w = full_row ? 60 : tw - 4;
-      lv_obj_t *mat = makeLabel(tile, mat_x, th - 15 - inset, mat_w, 14,
-                                slot.swatches[0].material.c_str(),
-                                &lv_font_montserrat_12,
-                                highlighted ? C_TEXT : 0xB8B8B8);
-      lv_obj_set_style_text_align(mat, LV_TEXT_ALIGN_CENTER, 0);
-      lv_label_set_long_mode(mat, LV_LABEL_LONG_DOT);
+      if (full_row) {
+        const int label_w = std::max(mini + sw_gap, 28);
+        const int label_off = (label_w - mini) / 2;
+        for (int k = 0; k < shown; k++) {
+          const std::string &mat_text = slot.swatches[k].material;
+          if (mat_text.empty()) continue;
+          const int mx = ox + k * (mini + sw_gap) - label_off;
+          lv_obj_t *mat = makeLabel(tile, mx, oy + mini + 1, label_w, 13,
+                                    mat_text.c_str(), &lv_font_montserrat_12,
+                                    highlighted ? C_TEXT : 0xB8B8B8);
+          lv_obj_set_style_text_align(mat, LV_TEXT_ALIGN_CENTER, 0);
+          lv_label_set_long_mode(mat, LV_LABEL_LONG_DOT);
+        }
+      } else {
+        lv_obj_t *mat = makeLabel(tile, 2 - inset, th - 15 - inset, tw - 4, 14,
+                                  slot.swatches[0].material.c_str(),
+                                  &lv_font_montserrat_12,
+                                  highlighted ? C_TEXT : 0xB8B8B8);
+        lv_obj_set_style_text_align(mat, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(mat, LV_LABEL_LONG_DOT);
+      }
     }
   };
 

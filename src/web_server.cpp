@@ -102,6 +102,12 @@ void handleStatus() {
   doc["bambuddy_loaded"] = st.loaded;
   doc["buddy_error"] = snap.error;
   doc["generation"] = st.generation;
+  const ShelfScanState scan = shelfApiScanState();
+  doc["scan_active"] = scan.has_tag;
+  doc["scan_found"] = scan.found;
+  doc["scan_brand"] = scan.brand;
+  doc["scan_material"] = scan.material;
+  doc["scan_color"] = scan.color_name;
   sendJsonDoc(200, doc);
 }
 
@@ -132,6 +138,7 @@ void handleShelves() {
         JsonObject w = sw.createNestedObject();
         w["spool_id"] = s.spool_id;
         w["rgb"] = s.rgb;
+        w["fill_pct"] = s.fill_pct;
         w["material"] = s.material;
         w["color_name"] = s.color_name;
         w["brand"] = s.brand;

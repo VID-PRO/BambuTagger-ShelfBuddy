@@ -44,6 +44,7 @@ struct SpoolRec {
   int id = 0;
   int location_id = 0;
   uint32_t rgb = 0x808080;
+  int fill_pct = -1;
   std::string material;
   std::string color_name;
   std::string brand;
@@ -72,8 +73,8 @@ static bool swatchesEqual(const std::vector<ShelfSwatch> &a, const std::vector<S
   if (a.size() != b.size()) return false;
   for (size_t i = 0; i < a.size(); i++) {
     if (a[i].spool_id != b[i].spool_id || a[i].rgb != b[i].rgb ||
-        a[i].material != b[i].material || a[i].color_name != b[i].color_name ||
-        a[i].brand != b[i].brand)
+        a[i].fill_pct != b[i].fill_pct || a[i].material != b[i].material ||
+        a[i].color_name != b[i].color_name || a[i].brand != b[i].brand)
       return false;
   }
   return true;
@@ -312,6 +313,14 @@ static bool parseSpools(const std::string &body, std::vector<SpoolRec> &out, std
     sp.material = obj["material"] | "";
     sp.color_name = obj["color_name"] | "";
     sp.brand = obj["brand"] | "";
+    const double label_weight = obj["label_weight"] | 0.0;
+    const double weight_used = obj["weight_used"] | 0.0;
+    if (label_weight > 0.0) {
+      double remaining_pct = (label_weight - weight_used) * 100.0 / label_weight;
+      if (remaining_pct < 0.0) remaining_pct = 0.0;
+      if (remaining_pct > 100.0) remaining_pct = 100.0;
+      sp.fill_pct = static_cast<int>(remaining_pct + 0.5);
+    }
     out.push_back(std::move(sp));
   }
   return true;
@@ -372,6 +381,7 @@ static void buildShelves(const std::vector<LocationRec> &locations,
         ShelfSwatch sw;
         sw.spool_id = sp.id;
         sw.rgb = sp.rgb;
+        sw.fill_pct = sp.fill_pct;
         sw.material = sp.material;
         sw.color_name = sp.color_name;
         sw.brand = sp.brand;
