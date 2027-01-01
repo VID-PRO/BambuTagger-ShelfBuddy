@@ -19,6 +19,8 @@
   <a href="https://ko-fi.com/bambutagger"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white"></a>
 </p>
 
+**English** | [Deutsch](README-de.md)
+
 > [!NOTE]
 > Independent community project — not affiliated with or endorsed by Bambu Lab or Bambuddy. Run it only in a trusted LAN.
 
@@ -282,7 +284,7 @@ src/web_server.cpp/.h   HTTP server and JSON API (/api/status, /api/shelves, /ap
 src/web_assets.cpp/.h   Embedded web UI (generated from web/index.html)
 web/index.html          Web UI source (embedded via scripts/embed_web.py)
 scripts/embed_web.py    Embeds web/index.html + logos/icons into src/web_assets.cpp/.h
-scripts/export_readme_pdf.py  Renders README.md to BambuTagger-ShelfBuddy.pdf (headless Chrome/Edge)
+scripts/export_readme_pdf.py  Renders README.md to BambuTagger-ShelfBuddy-en.pdf (headless Chrome/Edge)
 scripts/version.py      PlatformIO extra script: injects the version from the release tag
 scripts/make_manifest.py Creates dist/firmware.json for GitHub OTA
 .github/workflows/release.yml  Builds and attaches firmware assets to GitHub releases
