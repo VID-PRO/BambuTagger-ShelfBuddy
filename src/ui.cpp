@@ -779,14 +779,16 @@ void renderShelf() {
     }
     if (show_material) {
       if (full_row) {
-        const int label_w = std::max(mini + sw_gap, 28);
+        // Compact font + wider label so truncated material names still show
+        // at least two characters before the ellipsis.
+        const int label_w = std::max(mini + sw_gap, 30);
         const int label_off = (label_w - mini) / 2;
         for (int k = 0; k < shown; k++) {
           const std::string &mat_text = slot.swatches[k].material;
           if (mat_text.empty()) continue;
           const int mx = ox + k * (mini + sw_gap) - label_off;
           lv_obj_t *mat = makeLabel(tile, mx, oy + mini + 1, label_w, 13,
-                                    mat_text.c_str(), &lv_font_montserrat_12,
+                                    mat_text.c_str(), &lv_font_montserrat_10,
                                     highlighted ? C_TEXT : 0xB8B8B8);
           lv_obj_set_style_text_align(mat, LV_TEXT_ALIGN_CENTER, 0);
           lv_label_set_long_mode(mat, LV_LABEL_LONG_DOT);
