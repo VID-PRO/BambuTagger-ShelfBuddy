@@ -137,6 +137,7 @@ Use a **3.3 V** sensor module with I2C pull-ups (most breakout boards have them;
 | SHT40 / SHT41 / SHT45 | `0x44` or `0x45` |
 | SHT21 / Si7021 | `0x40` |
 | AHT20 / AHT21 | `0x38` |
+| BME280 | `0x76` or `0x77` |
 
 Configure the **MQTT broker** in the web UI under **Einstellungen → MQTT Discovery** (Broker host, port, optional username/password, discovery prefix, default `homeassistant`). Leave the host empty to disable MQTT. After **Save & Restart**, ShelfBuddy connects to the broker and publishes retained Home Assistant MQTT Discovery configs and state topics:
 

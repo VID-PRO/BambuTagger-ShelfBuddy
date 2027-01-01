@@ -137,6 +137,7 @@ Verwenden Sie ein **3,3-V**-Sensormodul mit I2C-Pull-ups (die meisten Breakout-B
 | SHT40 / SHT41 / SHT45 | `0x44` oder `0x45` |
 | SHT21 / Si7021 | `0x40` |
 | AHT20 / AHT21 | `0x38` |
+| BME280 | `0x76` oder `0x77` |
 
 Konfigurieren Sie den **MQTT-Broker** in der Web-Oberfläche unter **Einstellungen → MQTT Discovery** (Broker-Host, Port, optionaler Benutzername/Passwort, Discovery-Präfix, Standard `homeassistant`). Lassen Sie den Host leer, um MQTT zu deaktivieren. Nach **Speichern & Neustart** verbindet sich ShelfBuddy mit dem Broker und veröffentlicht dauerhafte (retained) Home-Assistant-MQTT-Discovery-Konfigurationen und State-Topics:
 

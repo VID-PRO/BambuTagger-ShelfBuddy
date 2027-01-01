@@ -523,7 +523,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
                     <label class="field-label" for="mqttPass">Passwort <span id="mqttPassState" class="muted"></span></label>
                     <input class="input" type="password" id="mqttPass" maxlength="128" placeholder="leer lassen = unverändert">
                   </div>
-                  <div class="hint-box"><b>I²C-Sensor am DEBUG-Header:</b> Pin 3 (GPIO43) = SDA, Pin 4 (GPIO44) = SCL, Pin 2 = 3,3 V, Pin 7 = GND. Automatische Erkennung: SHT31/SHT35, SHT40/SHT41/SHT45 (0x44/0x45), SHT21/Si7021 (0x40), AHT20/AHT21 (0x38). Module mit 3,3 V und Pull-ups verwenden.</div>
+                  <div class="hint-box"><b>I²C-Sensor am DEBUG-Header:</b> Pin 3 (GPIO43) = SDA, Pin 4 (GPIO44) = SCL, Pin 2 = 3,3 V, Pin 7 = GND. Automatische Erkennung: SHT31/SHT35, SHT40/SHT41/SHT45 (0x44/0x45), SHT21/Si7021 (0x40), AHT20/AHT21 (0x38), BME280 (0x76/0x77). Module mit 3,3 V und Pull-ups verwenden.</div>
                 </div>
               </div>
             </div>
