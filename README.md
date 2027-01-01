@@ -36,6 +36,7 @@
 | **WLED feedback** | On tag scan ShelfBuddy uses Bambuddy's location WLED config via `POST /api/v1/inventory/wled-search/highlight`: a spool with a location lights that location; a spool without a location lights **all empty locations** of the corresponding shelf (the configured shelf, or the next shelf with free slots if it is full). The highlight is cleared after the configured highlight timeout. Requires WLED ranges configured on the storage locations in Bambuddy and WLED spool search enabled. |
 | **Sound** | A short two-tone confirmation chime plays through the onboard I2S speaker amplifier when an RFID scan finds a spool in Bambuddy. Volume (0–100, default 60; 0 = off) is set with a slider in the touchscreen Settings and in the web UI (with a **Ton testen** button). |
 | **Data source** | Bambuddy internal inventory API: `GET /api/v1/inventory/locations` and `GET /api/v1/inventory/spools`, polled every 15 s in a background task. API key is sent as `X-API-Key`. |
+| **Printer assignment** | Spools that still have a storage location but are currently assigned to a printer slot (AMS or external spool, via GET /api/v1/inventory/assignments) are marked with a small printer icon on their colour swatch in the web UI, the web display preview and on the touchscreen display. |
 | **Networking** | WiFi station with DHCP hostname `bambutagger-shelfbuddy`; mDNS `bambutagger-shelfbuddy.local`; ArduinoOTA with password from `secrets.h`. If no WiFi is configured or the station does not connect within 15 s, a fallback setup access point **`BambuTagger-ShelfBuddy`** (WPA2 password **`987654321`**) opens at `http://192.168.4.1/` and closes again once the station connects. |
 | **GitHub OTA** | Checks the latest GitHub release (`VID-PRO/BambuTagger-ShelfBuddy`), downloads `firmware.bin`, verifies its SHA-256 against `firmware.json`, writes it to the inactive OTA slot and restarts. Available in the web UI (System → Firmware-Update) and on the touchscreen (Settings → **Update** → GitHub OTA dialog with version, status and progress bar). |
 | **Web UI** | Embedded responsive web interface at `http://bambutagger-shelfbuddy.local/` with overview, shelves, settings, system page (including GitHub OTA), and a live display preview. |
@@ -281,6 +282,7 @@ src/web_server.cpp/.h   HTTP server and JSON API (/api/status, /api/shelves, /ap
 src/web_assets.cpp/.h   Embedded web UI (generated from web/index.html)
 web/index.html          Web UI source (embedded via scripts/embed_web.py)
 scripts/embed_web.py    Embeds web/index.html + logos/icons into src/web_assets.cpp/.h
+scripts/export_readme_pdf.py  Renders README.md to BambuTagger-ShelfBuddy.pdf (headless Chrome/Edge)
 scripts/version.py      PlatformIO extra script: injects the version from the release tag
 scripts/make_manifest.py Creates dist/firmware.json for GitHub OTA
 .github/workflows/release.yml  Builds and attaches firmware assets to GitHub releases

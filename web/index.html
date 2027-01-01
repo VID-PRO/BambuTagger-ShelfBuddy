@@ -198,7 +198,12 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .tile .lbl{color:var(--muted);font-size:11px;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile.occupied .lbl{color:var(--text-soft)}
 .swatches{display:flex;flex-wrap:wrap;gap:6px 5px;align-items:center;justify-content:center;flex:1;align-content:center}
-.sw-item{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0}
+.sw-item{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;position:relative}
+.sw-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center}
+.sw-printer{position:absolute;right:-5px;top:-5px;width:18px;height:18px;border-radius:50%;background:#101414;border:1px solid var(--accent);color:var(--accent);display:flex;align-items:center;justify-content:center;box-shadow:0 2px 7px rgba(0,0,0,.55);pointer-events:none}
+.sw-printer svg{width:11px;height:11px;display:block}
+.tile.multi .sw-printer{width:13px;height:13px;right:-4px;top:-4px}
+.tile.multi .sw-printer svg{width:8px;height:8px}
 .sw{width:42px;height:42px;border-radius:50%;border:2px solid rgba(255,255,255,.28);display:inline-block;box-shadow:0 4px 12px rgba(0,0,0,.25)}
 .sw-mat{font-size:9px;line-height:1;letter-spacing:.04em;color:var(--muted);max-width:62px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile.occupied .sw-mat{color:var(--text-soft)}
@@ -238,7 +243,12 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .disp-tile .lbl{font-size:11px;color:#707070;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .disp-tile.occupied .lbl{color:#c8c8c8}
 .disp-swatches{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px 4px}
-.disp-sw-item{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0}
+.disp-sw-item{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;position:relative}
+.disp-sw-item .sw-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center}
+.disp-sw-item .sw-printer{width:13px;height:13px;right:-4px;top:-4px;background:#141414;border-color:#00c64d;color:#00c64d;box-shadow:0 2px 5px rgba(0,0,0,.5)}
+.disp-sw-item .sw-printer svg{width:8px;height:8px}
+.disp-tile.multi .sw-printer{width:10px;height:10px;right:-3px;top:-3px}
+.disp-tile.multi .sw-printer svg{width:6px;height:6px}
 .disp-sw{width:28px;height:28px;border-radius:50%;border:2px solid #6a6a6a;display:inline-block}
 .disp-mat{font-size:8px;line-height:1;letter-spacing:.02em;color:#b8b8b8;max-width:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .disp-tile.multi .disp-sw{width:16px;height:16px}
@@ -690,6 +700,12 @@ function spoolMatLabel(s) {
   const pct = (s.fill_pct !== undefined && s.fill_pct !== null && s.fill_pct >= 0) ? ` ${s.fill_pct}%` : '';
   return escapeHtml(mat + pct);
 }
+function printerIconSvg() {
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8V4h10v4"/><path d="M5 8h14a2 2 0 0 1 2 2v6h-4v5H7v-5H3v-6a2 2 0 0 1 2-2z"/><path d="M8 17h8"/></svg>';
+}
+function swatchBadge(s) {
+  return s && s.in_printer ? `<span class="sw-printer" title="Im Drucker">${printerIconSvg()}</span>` : '';
+}
 function parseRowCol(name) {
   const s = String(name || '').trim();
   if (!s) return null;
@@ -783,8 +799,8 @@ function tileHtml(slot, placement) {
   let inner = '';
   if (!sw.length) inner = '<span class="empty_circle"></span>';
   else inner = sw.slice(0, 8).map(s => {
-    const tip = [s.material, s.color_name, s.brand, (s.fill_pct >= 0 ? s.fill_pct + ' % rest' : '')].filter(Boolean).join(' · ') || ('Spule #' + s.spool_id);
-    return `<span class="sw-item"><span class="sw" style="${swatchStyle(s.rgb, s.fill_pct)}" title="${escapeHtml(tip)}"></span><span class="sw-mat">${spoolMatLabel(s)}</span></span>`;
+    const tip = [s.material, s.color_name, s.brand, (s.fill_pct >= 0 ? s.fill_pct + ' % rest' : ''), (s.in_printer ? 'Im Drucker' : '')].filter(Boolean).join(' · ') || ('Spule #' + s.spool_id);
+    return `<span class="sw-item"><span class="sw-wrap"><span class="sw" style="${swatchStyle(s.rgb, s.fill_pct)}" title="${escapeHtml(tip)}"></span>${swatchBadge(s)}</span><span class="sw-mat">${spoolMatLabel(s)}</span></span>`;
   }).join('');
   return `<div class="tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}${full}"${place}><div class="lbl" title="${title}">${label}</div><div class="swatches">${inner}</div></div>`;
 }
@@ -796,8 +812,8 @@ function dispTileHtml(slot, placement) {
   let inner = '';
   if (!sw.length) inner = '<span class="disp-empty"></span>';
   else inner = sw.slice(0, 8).map(s => {
-    const tip = [s.material, s.color_name, s.brand, (s.fill_pct >= 0 ? s.fill_pct + ' % rest' : '')].filter(Boolean).join(' · ');
-    return `<span class="disp-sw-item"><span class="disp-sw" style="${swatchStyle(s.rgb, s.fill_pct)}" title="${escapeHtml(tip)}"></span><span class="disp-mat">${escapeHtml(s.material || '')}</span></span>`;
+    const tip = [s.material, s.color_name, s.brand, (s.fill_pct >= 0 ? s.fill_pct + ' % rest' : ''), (s.in_printer ? 'Im Drucker' : '')].filter(Boolean).join(' · ');
+    return `<span class="disp-sw-item"><span class="sw-wrap"><span class="disp-sw" style="${swatchStyle(s.rgb, s.fill_pct)}" title="${escapeHtml(tip)}"></span>${swatchBadge(s)}</span><span class="disp-mat">${escapeHtml(s.material || '')}</span></span>`;
   }).join('');
   return `<div class="disp-tile ${sw.length ? 'occupied' : ''} ${sw.length > 2 ? 'multi' : ''}${full}"${place}><div class="lbl">${label}</div><div class="disp-swatches">${inner}</div></div>`;
 }

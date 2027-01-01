@@ -8,6 +8,7 @@ struct ShelfSwatch {
   int spool_id = 0;
   uint32_t rgb = 0x808080;
   int fill_pct = -1;  // remaining filament 0-100, -1 = unknown
+  bool in_printer = false; // spool is assigned to a printer AMS/external slot
   std::string material;
   std::string color_name;
   std::string brand;

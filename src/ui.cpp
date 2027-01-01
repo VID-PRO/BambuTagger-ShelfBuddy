@@ -6,6 +6,7 @@
 #include "settings.h"
 #include "wifi_portal.h"
 #include "logo_small.h"
+#include "printer_icon.h"
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -533,21 +534,39 @@ uint32_t dimRgb(uint32_t rgb, float factor) {
 }
 
 // Circular spool swatch with a vertical fill level (remaining filament).
-void drawSwatch(lv_obj_t *parent, int ox, int oy, int size, uint32_t rgb, int fill_pct) {
+// If the spool is currently assigned to a printer, a small printer badge is
+// drawn at the top-right of the swatch.
+void drawSwatch(lv_obj_t *parent, int ox, int oy, int size, uint32_t rgb, int fill_pct,
+                bool in_printer = false) {
   const int border = 2;
   if (fill_pct < 0) {
     makeBox(parent, ox, oy, size, size, rgb, LV_RADIUS_CIRCLE, border, 0x6A6A6A);
-    return;
+  } else {
+    if (fill_pct > 100) fill_pct = 100;
+    lv_obj_t *circle = makeBox(parent, ox, oy, size, size, dimRgb(rgb, 0.30f),
+                               LV_RADIUS_CIRCLE, border, 0x6A6A6A);
+    lv_obj_set_style_clip_corner(circle, true, 0);
+    const int inner = size - border * 2;
+    if (inner > 0) {
+      const int fill_h = (inner * fill_pct + 50) / 100;
+      if (fill_h > 0) {
+        makeBox(circle, 0, inner - fill_h, inner, fill_h, rgb, 0);
+      }
+    }
   }
-  if (fill_pct > 100) fill_pct = 100;
-  lv_obj_t *circle = makeBox(parent, ox, oy, size, size, dimRgb(rgb, 0.30f),
-                             LV_RADIUS_CIRCLE, border, 0x6A6A6A);
-  lv_obj_set_style_clip_corner(circle, true, 0);
-  const int inner = size - border * 2;
-  if (inner <= 0) return;
-  const int fill_h = (inner * fill_pct + 50) / 100;
-  if (fill_h > 0) {
-    makeBox(circle, 0, inner - fill_h, inner, fill_h, rgb, 0);
+  if (in_printer) {
+    const bool large = size >= 34;
+    const int badge = large ? 16 : 12;
+    const int bx = ox + size - badge + 2;
+    const int by = oy - 2;
+    lv_obj_t *badge_obj = makeBox(parent, bx, by, badge, badge, 0x141414,
+                                  LV_RADIUS_CIRCLE, 1, C_ACCENT);
+    lv_obj_remove_flag(badge_obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *icon = lv_image_create(badge_obj);
+    lv_image_set_src(icon, large ? &printer_icon_16 : &printer_icon_12);
+    lv_obj_center(icon);
+    lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(icon, LV_OBJ_FLAG_SCROLLABLE);
   }
 }
 
@@ -810,7 +829,7 @@ void renderShelf() {
       const int sc = k % sw_cols;
       const int sr = k / sw_cols;
       drawSwatch(tile, ox + sc * (mini + sw_gap), oy + sr * (mini + sw_gap), mini,
-                 sw.rgb, sw.fill_pct);
+                 sw.rgb, sw.fill_pct, sw.in_printer);
     }
     if (show_material) {
       if (full_row) {

@@ -45,6 +45,7 @@ struct SpoolRec {
   int location_id = 0;
   uint32_t rgb = 0x808080;
   int fill_pct = -1;
+  bool in_printer = false;
   std::string material;
   std::string color_name;
   std::string brand;
@@ -73,8 +74,9 @@ static bool swatchesEqual(const std::vector<ShelfSwatch> &a, const std::vector<S
   if (a.size() != b.size()) return false;
   for (size_t i = 0; i < a.size(); i++) {
     if (a[i].spool_id != b[i].spool_id || a[i].rgb != b[i].rgb ||
-        a[i].fill_pct != b[i].fill_pct || a[i].material != b[i].material ||
-        a[i].color_name != b[i].color_name || a[i].brand != b[i].brand)
+        a[i].fill_pct != b[i].fill_pct || a[i].in_printer != b[i].in_printer ||
+        a[i].material != b[i].material || a[i].color_name != b[i].color_name ||
+        a[i].brand != b[i].brand)
       return false;
   }
   return true;
@@ -326,6 +328,23 @@ static bool parseSpools(const std::string &body, std::vector<SpoolRec> &out, std
   return true;
 }
 
+static bool parseAssignments(const std::string &body, std::vector<int> &out, std::string &error) {
+  // The assignments endpoint embeds the full spool object in each row; use
+  // PSRAM for the large document and keep only the spool IDs.
+  ArduinoJson::BasicJsonDocument<PsramAllocator> doc(131072);
+  const DeserializationError jerr = deserializeJson(doc, body.c_str());
+  if (jerr || !doc.is<JsonArray>()) {
+    error = jerr ? std::string("assignments JSON: ") + jerr.c_str()
+                 : "assignments: not an array";
+    return false;
+  }
+  for (JsonObject obj : doc.as<JsonArray>()) {
+    const int spool_id = obj["spool_id"] | 0;
+    if (spool_id > 0) out.push_back(spool_id);
+  }
+  return true;
+}
+
 static void buildShelves(const std::vector<LocationRec> &locations,
                          const std::vector<SpoolRec> &spools,
                          std::vector<ShelfPage> &out) {
@@ -382,6 +401,7 @@ static void buildShelves(const std::vector<LocationRec> &locations,
         sw.spool_id = sp.id;
         sw.rgb = sp.rgb;
         sw.fill_pct = sp.fill_pct;
+        sw.in_printer = sp.in_printer;
         sw.material = sp.material;
         sw.color_name = sp.color_name;
         sw.brand = sp.brand;
@@ -674,6 +694,22 @@ static bool refresh() {
   if (!parseSpools(spool_body, spools, error)) {
     setError(error);
     return false;
+  }
+  // A spool that still has a storage location but is assigned to a printer
+  // slot (AMS or external spool) gets a printer icon in ShelfBuddy.
+  std::string assign_body, assign_error;
+  if (httpGet("/api/v1/inventory/assignments", assign_body, assign_error)) {
+    std::vector<int> assigned_spools;
+    if (parseAssignments(assign_body, assigned_spools, assign_error)) {
+      for (auto &sp : spools) {
+        sp.in_printer = std::find(assigned_spools.begin(), assigned_spools.end(), sp.id) !=
+                        assigned_spools.end();
+      }
+    } else {
+      Serial.printf("[api] assignments ignored: %s\n", assign_error.c_str());
+    }
+  } else {
+    Serial.printf("[api] assignments fetch failed: %s\n", assign_error.c_str());
   }
   std::vector<ShelfPage> shelves;
   buildShelves(locations, spools, shelves);

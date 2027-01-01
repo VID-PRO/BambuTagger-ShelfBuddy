@@ -152,6 +152,7 @@ void handleShelves() {
         w["spool_id"] = s.spool_id;
         w["rgb"] = s.rgb;
         w["fill_pct"] = s.fill_pct;
+        w["in_printer"] = s.in_printer;
         w["material"] = s.material;
         w["color_name"] = s.color_name;
         w["brand"] = s.brand;
