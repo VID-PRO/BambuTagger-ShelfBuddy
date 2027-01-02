@@ -6,6 +6,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
+#include <cmath>
 #include <cstring>
 
 namespace {
@@ -31,6 +32,24 @@ std::string cleanDiscoveryPrefix(std::string prefix) {
 }
 
 }  // namespace
+
+bool climateThresholdsValid(float temp_attention_c, float temp_warning_c,
+                            float humidity_attention_pct, float humidity_warning_pct) {
+  if (!std::isfinite(temp_attention_c) || !std::isfinite(temp_warning_c) ||
+      !std::isfinite(humidity_attention_pct) || !std::isfinite(humidity_warning_pct)) {
+    return false;
+  }
+  if (temp_attention_c < SHELF_CLIMATE_TEMP_MIN_C ||
+      temp_warning_c > SHELF_CLIMATE_TEMP_MAX_C || temp_attention_c >= temp_warning_c) {
+    return false;
+  }
+  if (humidity_attention_pct < SHELF_CLIMATE_HUM_MIN_PCT ||
+      humidity_warning_pct > SHELF_CLIMATE_HUM_MAX_PCT ||
+      humidity_attention_pct >= humidity_warning_pct) {
+    return false;
+  }
+  return true;
+}
 
 void settingsBegin() {
   if (s_mutex == nullptr) s_mutex = xSemaphoreCreateMutex();
@@ -67,6 +86,20 @@ void settingsBegin() {
   loaded.mqtt_password = prefToString(prefs, "mqtt_pass", "");
   loaded.mqtt_discovery_prefix =
       cleanDiscoveryPrefix(prefToString(prefs, "mqtt_prefix", MQTT_DISCOVERY_PREFIX_DEFAULT));
+  const float temp_attention =
+      prefs.getFloat("t_att", SHELF_CLIMATE_TEMP_ATTENTION_DEFAULT_C);
+  const float temp_warning =
+      prefs.getFloat("t_warn", SHELF_CLIMATE_TEMP_WARNING_DEFAULT_C);
+  const float hum_attention =
+      prefs.getFloat("h_att", SHELF_CLIMATE_HUM_ATTENTION_DEFAULT_PCT);
+  const float hum_warning =
+      prefs.getFloat("h_warn", SHELF_CLIMATE_HUM_WARNING_DEFAULT_PCT);
+  if (climateThresholdsValid(temp_attention, temp_warning, hum_attention, hum_warning)) {
+    loaded.temp_attention_c = temp_attention;
+    loaded.temp_warning_c = temp_warning;
+    loaded.humidity_attention_pct = hum_attention;
+    loaded.humidity_warning_pct = hum_warning;
+  }
   prefs.end();
 
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
@@ -129,6 +162,20 @@ bool settingsSave(const ShelfSettings &settings) {
   prefs.putString("mqtt_user", settings.mqtt_username.c_str());
   prefs.putString("mqtt_pass", settings.mqtt_password.c_str());
   prefs.putString("mqtt_prefix", mqtt_prefix.c_str());
+  float temp_attention = settings.temp_attention_c;
+  float temp_warning = settings.temp_warning_c;
+  float hum_attention = settings.humidity_attention_pct;
+  float hum_warning = settings.humidity_warning_pct;
+  if (!climateThresholdsValid(temp_attention, temp_warning, hum_attention, hum_warning)) {
+    temp_attention = SHELF_CLIMATE_TEMP_ATTENTION_DEFAULT_C;
+    temp_warning = SHELF_CLIMATE_TEMP_WARNING_DEFAULT_C;
+    hum_attention = SHELF_CLIMATE_HUM_ATTENTION_DEFAULT_PCT;
+    hum_warning = SHELF_CLIMATE_HUM_WARNING_DEFAULT_PCT;
+  }
+  prefs.putFloat("t_att", temp_attention);
+  prefs.putFloat("t_warn", temp_warning);
+  prefs.putFloat("h_att", hum_attention);
+  prefs.putFloat("h_warn", hum_warning);
   prefs.end();
 
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
@@ -139,6 +186,10 @@ bool settingsSave(const ShelfSettings &settings) {
   s_settings.sleep_timeout_min = sleep_min;
   s_settings.mqtt_port = mqtt_port;
   s_settings.mqtt_discovery_prefix = mqtt_prefix;
+  s_settings.temp_attention_c = temp_attention;
+  s_settings.temp_warning_c = temp_warning;
+  s_settings.humidity_attention_pct = hum_attention;
+  s_settings.humidity_warning_pct = hum_warning;
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
   Serial.printf("[settings] saved: WiFi SSID=%s, Bambuddy=%s, shelf=%s, timeout=%us, volume=%u, screensaver=%u/%umin, MQTT=%s:%u\n",
                 settings.wifi_ssid.c_str(), settings.bambuddy_url.c_str(),

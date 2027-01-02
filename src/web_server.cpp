@@ -121,6 +121,10 @@ void handleStatus() {
   doc["mqtt_device_id"] = climate.device_id;
   doc["mqtt_entity_temperature"] = climate.entity_temperature;
   doc["mqtt_entity_humidity"] = climate.entity_humidity;
+  doc["temp_attention_c"] = cfg.temp_attention_c;
+  doc["temp_warning_c"] = cfg.temp_warning_c;
+  doc["humidity_attention_pct"] = cfg.humidity_attention_pct;
+  doc["humidity_warning_pct"] = cfg.humidity_warning_pct;
   sendJsonDoc(200, doc);
 }
 
@@ -179,6 +183,10 @@ void handleSettingsGet() {
   doc["mqtt_username"] = cfg.mqtt_username;
   doc["mqtt_password_set"] = !cfg.mqtt_password.empty();
   doc["mqtt_discovery_prefix"] = cfg.mqtt_discovery_prefix;
+  doc["temp_attention_c"] = cfg.temp_attention_c;
+  doc["temp_warning_c"] = cfg.temp_warning_c;
+  doc["humidity_attention_pct"] = cfg.humidity_attention_pct;
+  doc["humidity_warning_pct"] = cfg.humidity_warning_pct;
   sendJsonDoc(200, doc);
 }
 
@@ -246,6 +254,28 @@ void handleSettingsPost() {
       return;
     }
     next.sleep_timeout_min = static_cast<uint16_t>(sleep_min);
+  }
+  auto readThreshold = [&](const char *key, float &target) -> bool {
+    if (!in.containsKey(key)) return true;
+    const JsonVariant v = in[key];
+    if (!v.is<float>() && !v.is<int>()) {
+      sendError(400, "Climate thresholds must be numbers");
+      return false;
+    }
+    target = v.as<float>();
+    return true;
+  };
+  if (!readThreshold("temp_attention_c", next.temp_attention_c) ||
+      !readThreshold("temp_warning_c", next.temp_warning_c) ||
+      !readThreshold("humidity_attention_pct", next.humidity_attention_pct) ||
+      !readThreshold("humidity_warning_pct", next.humidity_warning_pct)) {
+    return;
+  }
+  if (!climateThresholdsValid(next.temp_attention_c, next.temp_warning_c,
+                              next.humidity_attention_pct, next.humidity_warning_pct)) {
+    sendError(400, "Invalid climate thresholds: attention must be below warning "
+                   "(temperature -20..80 C, humidity 0..100 %)");
+    return;
   }
   if (in["mqtt_host"].is<const char *>()) {
     next.mqtt_host = trimText(in["mqtt_host"].as<const char *>());

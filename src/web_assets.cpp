@@ -123,6 +123,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .kv-row .k{color:var(--muted);font-size:12.5px;flex-shrink:0}
 .kv-row .v{font-size:13px;font-weight:600;text-align:right;min-width:0;overflow-wrap:anywhere}
 .state{font-weight:600}.state.ok{color:var(--accent)}.state.warn{color:var(--warning)}.state.err{color:#ff9ba6}.state.busy{color:var(--warning)}
+.climate-attn{color:var(--warning)!important}.climate-warn{color:var(--danger)!important}
 
 /* Stats */
 .stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -226,16 +227,20 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .display-frame-wrap{display:flex;justify-content:center}
 .display-frame{width:200px;height:300px;border-radius:22px;border:6px solid #2a2a2a;background:#141414;box-shadow:0 16px 34px rgba(0,0,0,.45);overflow:hidden;position:relative}
 .disp{width:320px;height:480px;transform:scale(.5875);transform-origin:top left;background:#141414;color:#f5f5f5;position:absolute;top:0;left:0;font-family:'Poppins','Segoe UI',sans-serif}
-.disp-head{height:90px;background:#1e1e1e;padding:10px 14px;display:flex;flex-direction:column;justify-content:space-between}
+.disp-head{height:90px;background:#1e1e1e;padding:6px 14px;display:flex;flex-direction:column;justify-content:space-between}
 .disp-top{display:flex;align-items:center;gap:8px;color:#00c64d;font-size:12px;font-weight:600;letter-spacing:.08em}
 .disp-top img{height:22px;width:auto}
 .disp-icons{margin-left:auto;display:flex;gap:6px;align-items:center}
 .disp-ico{display:inline-flex;width:20px;height:20px;color:#808080}
 .disp-ico svg{width:20px;height:20px;display:block}
 .disp-name-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-.disp-name{font-size:28px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.disp-name{font-size:28px;font-weight:600;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
 .disp-page{font-size:16px;color:#00c64d}
-.disp-sub{font-size:12px;color:#a0a0a0}
+.disp-sub-row{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0}
+.disp-sub{font-size:12px;color:#a0a0a0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.disp-climate{display:inline-flex;align-items:baseline;gap:6px;flex-shrink:0}
+.disp-temp{font-size:16px;font-weight:600;color:#f5f5f5}
+.disp-hum{font-size:20px;font-weight:600;color:#00c64d}
 .disp-grid{height:341px;margin:0 10px;padding:10px 0;display:grid;grid-auto-rows:minmax(0,1fr);gap:6px}
 .disp-tile{background:#202020;border:1px solid #303030;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px 2px}
 .disp-tile.occupied{background:#262626;border-color:#404040}
@@ -371,8 +376,10 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
               <div class="fact"><span class="k">WiFi</span><span class="v" id="factWifi">–</span></div>
               <div class="fact"><span class="k">Bambuddy</span><span class="v" id="factBuddy">–</span></div>
               <div class="fact"><span class="k">Hostname / mDNS</span><span class="v" id="factMdns">–</span></div>
-              <div class="fact"><span class="k">Firmware</span><span class="v" id="factVer">–</span></div>
-              <div class="fact full"><span class="k">Bambuddy URL</span><span class="v" id="factBuddyUrl">–</span></div>
+              <div class="fact"><span class="k">Firmware</span><span class="v" id="factVer">-</span></div>
+              <div class="fact"><span class="k">Temperatur</span><span class="v" id="factTemp">-</span></div>
+              <div class="fact"><span class="k">Luftfeuchte</span><span class="v" id="factHum">-</span></div>
+              <div class="fact full"><span class="k">Bambuddy URL</span><span class="v" id="factBuddyUrl">-</span></div>
             </div>
             <div class="hero-actions">
               <a class="btn btn-primary" href="#/shelves">Regale ansehen</a>
@@ -502,6 +509,37 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
             <div class="card" style="margin-top:22px">
               <div class="card-head">
                 <div>
+                  <div class="eyebrow">KLIMA</div>
+                  <h2 class="card-title">Schwellwerte Temperatur &amp; Luftfeuchtigkeit</h2>
+                  <p class="card-sub">Werte ab dem Achtungs-Schwellwert werden gelb, ab dem Warnungs-Schwellwert rot dargestellt – auf dem Display und in der Web-UI. Der Achtungs-Wert muss unter dem Warnungs-Wert liegen.</p>
+                </div>
+              </div>
+              <div class="two-col">
+                <div>
+                  <div class="field">
+                    <label class="field-label" for="tempAttention">Temperatur Achtung (gelb) in °C</label>
+                    <input class="input" type="number" id="tempAttention" min="-20" max="80" step="0.5" value="30">
+                  </div>
+                  <div class="field" style="margin-bottom:0">
+                    <label class="field-label" for="tempWarning">Temperatur Warnung (rot) in °C</label>
+                    <input class="input" type="number" id="tempWarning" min="-20" max="80" step="0.5" value="35">
+                  </div>
+                </div>
+                <div>
+                  <div class="field">
+                    <label class="field-label" for="humAttention">Luftfeuchtigkeit Achtung (gelb) in %</label>
+                    <input class="input" type="number" id="humAttention" min="0" max="100" step="1" value="50">
+                  </div>
+                  <div class="field" style="margin-bottom:0">
+                    <label class="field-label" for="humWarning">Luftfeuchtigkeit Warnung (rot) in %</label>
+                    <input class="input" type="number" id="humWarning" min="0" max="100" step="1" value="60">
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="card" style="margin-top:22px">
+              <div class="card-head">
+                <div>
                   <div class="eyebrow">HOME ASSISTANT</div>
                   <h2 class="card-title">MQTT Discovery</h2>
                   <p class="card-sub">Temperatur und Luftfeuchtigkeit werden per MQTT-Discovery an Home Assistant veröffentlicht. Dort erscheinen zwei Sensoren, die Bambuddy unter „Home Assistant Sensors (Storage Locations)“ zugeordnet werden können.</p>
@@ -533,7 +571,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
                     <label class="field-label" for="mqttPass">Passwort <span id="mqttPassState" class="muted"></span></label>
                     <input class="input" type="password" id="mqttPass" maxlength="128" placeholder="leer lassen = unverändert">
                   </div>
-                  <div class="hint-box"><b>I²C-Sensor am DEBUG-Header:</b> Pin 3 (GPIO43) = SDA, Pin 4 (GPIO44) = SCL, Pin 2 = 3,3 V, Pin 7 = GND. Automatische Erkennung: SHT31/SHT35, SHT40/SHT41/SHT45 (0x44/0x45), SHT21/Si7021 (0x40), AHT20/AHT21 (0x38), BME280 (0x76/0x77). Module mit 3,3 V und Pull-ups verwenden.</div>
+                  <div class="hint-box"><b>I²C-Sensor am DEBUG-Header:</b> Pin 3 (GPIO43) = SCL, Pin 4 (GPIO44) = SDA, Pin 2 = 3,3 V, Pin 7 = GND. Automatische Erkennung: SHT31/SHT35, SHT40/SHT41/SHT45 (0x44/0x45), SHT21/Si7021 (0x40), AHT20/AHT21 (0x38), BME280 (0x76/0x77). Module mit 3,3 V und Pull-ups verwenden.</div>
                 </div>
               </div>
             </div>
@@ -638,8 +676,10 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
               <div class="preview-row"><span>WiFi</span><b id="railWifi">–</b></div>
               <div class="preview-row"><span>Bambuddy</span><b id="railBuddy">–</b></div>
               <div class="preview-row"><span>Regal</span><b id="railShelf">–</b></div>
-              <div class="preview-row"><span>Belegt</span><b id="railFilled">–</b></div>
-              <div class="preview-row" id="railScanRow" style="display:none"><span>Scan</span><b id="railScan">–</b></div>
+              <div class="preview-row"><span>Belegt</span><b id="railFilled">-</b></div>
+              <div class="preview-row"><span>Temperatur</span><b id="railTemp">-</b></div>
+              <div class="preview-row"><span>Luftfeuchte</span><b id="railHum">-</b></div>
+              <div class="preview-row" id="railScanRow" style="display:none"><span>Scan</span><b id="railScan">-</b></div>
             </div>
             <div class="preview-divider"></div>
             <div class="display-frame-wrap">
@@ -654,7 +694,13 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
                       </span>
                     </div>
                     <div class="disp-name-row"><span class="disp-name" id="dispName">ShelfBuddy</span><span class="disp-page" id="dispPage"></span></div>
-                    <div class="disp-sub" id="dispSub">Loading...</div>
+                    <div class="disp-sub-row">
+                      <span class="disp-sub" id="dispSub">Loading...</span>
+                      <span class="disp-climate" id="dispClimate" style="display:none">
+                        <span class="disp-temp" id="dispTemp"></span>
+                        <span class="disp-hum" id="dispHum"></span>
+                      </span>
+                    </div>
                   </div>
                   <div class="disp-grid" id="dispGrid"></div>
                   <div class="disp-foot" id="dispHint">Swipe down: Settings | Swipe left/right: Shelf</div>
@@ -831,6 +877,20 @@ function dispTileHtml(slot, placement) {
 }
 
 let lastStatus = null;
+function climateLevel(value, attention, warning) {
+  const v = Number(value), a = Number(attention), w = Number(warning);
+  if (!Number.isFinite(v) || !Number.isFinite(a) || !Number.isFinite(w) || w <= a) return 0;
+  if (v >= w) return 2;
+  if (v >= a) return 1;
+  return 0;
+}
+function applyClimateClass(el, level) {
+  if (!el) return;
+  el.classList.remove('climate-attn', 'climate-warn');
+  if (level === 1) el.classList.add('climate-attn');
+  else if (level === 2) el.classList.add('climate-warn');
+}
+
 function renderRail(status) {
   const wifiOk = status && status.wifi_connected;
   const buddyOk = status && status.bambuddy_connected;
@@ -962,7 +1022,24 @@ async function refreshStatus() {
     $('factBuddy').innerHTML = buddyOk ? '<span class="state ok">verbunden</span>' : (buddyLoaded ? '<span class="state warn">veraltet</span>' : '<span class="state err">nicht verbunden</span>');
     $('factMdns').textContent = (s.hostname || 'bambutagger-shelfbuddy') + '.local';
     $('factVer').textContent = 'v' + (s.version || '–');
-    $('factBuddyUrl').textContent = s.bambuddy_url || '–';
+    $('factBuddyUrl').textContent = s.bambuddy_url || '-';
+    const climateOk = !!(s.sensor_found && s.sensor_ok);
+    const climateUnavailable = s.sensor_found ? 'Lesefehler' : 'kein Sensor';
+    const tempText = climateOk ? `${Number(s.temperature_c).toFixed(1)} °C` : climateUnavailable;
+    const humText = climateOk ? `${Number(s.humidity_pct).toFixed(0)} %` : climateUnavailable;
+    $('factTemp').textContent = tempText;
+    $('factHum').textContent = humText;
+    $('railTemp').textContent = tempText;
+    $('railHum').textContent = humText;
+    $('dispClimate').style.display = climateOk ? '' : 'none';
+    if (climateOk) {
+      $('dispTemp').textContent = `${Number(s.temperature_c).toFixed(1)}°C`;
+      $('dispHum').textContent = `${Number(s.humidity_pct).toFixed(0)}%`;
+    }
+    const tempLevel = climateOk ? climateLevel(s.temperature_c, s.temp_attention_c, s.temp_warning_c) : 0;
+    const humLevel = climateOk ? climateLevel(s.humidity_pct, s.humidity_attention_pct, s.humidity_warning_pct) : 0;
+    ['factTemp', 'railTemp', 'sysTemp', 'dispTemp'].forEach(id => applyClimateClass($(id), tempLevel));
+    ['factHum', 'railHum', 'sysHum', 'dispHum'].forEach(id => applyClimateClass($(id), humLevel));
     const scanRow = $('railScanRow');
     if (scanRow) {
       if (s.scan_active && s.scan_found) {
@@ -1069,6 +1146,10 @@ async function loadSettings() {
     $('timeoutS').value = s.highlight_timeout_s ?? 10;
     $('dimTimeout').value = s.dim_timeout_min ?? 5;
     $('sleepTimeout').value = s.sleep_timeout_min ?? 10;
+    $('tempAttention').value = s.temp_attention_c ?? 30;
+    $('tempWarning').value = s.temp_warning_c ?? 35;
+    $('humAttention').value = s.humidity_attention_pct ?? 50;
+    $('humWarning').value = s.humidity_warning_pct ?? 60;
     $('volume').value = s.volume ?? 60;
     updateVolumeLabel();
     $('mqttHost').value = s.mqtt_host || '';
@@ -1147,6 +1228,24 @@ $('formSettings').onsubmit = async (ev) => {
     msg.className = 'msg err';
     return;
   }
+  const tempAttention = parseFloat($('tempAttention').value);
+  const tempWarning = parseFloat($('tempWarning').value);
+  const humAttention = parseFloat($('humAttention').value);
+  const humWarning = parseFloat($('humWarning').value);
+  if (!Number.isFinite(tempAttention) || tempAttention < -20 || tempAttention > 80 ||
+      !Number.isFinite(tempWarning) || tempWarning < -20 || tempWarning > 80 ||
+      tempAttention >= tempWarning) {
+    msg.textContent = 'Temperatur-Schwellwerte: Achtung muss unter Warnung liegen (jeweils -20 bis 80 °C).';
+    msg.className = 'msg err';
+    return;
+  }
+  if (!Number.isFinite(humAttention) || humAttention < 0 || humAttention > 100 ||
+      !Number.isFinite(humWarning) || humWarning < 0 || humWarning > 100 ||
+      humAttention >= humWarning) {
+    msg.textContent = 'Luftfeuchtigkeits-Schwellwerte: Achtung muss unter Warnung liegen (jeweils 0 bis 100 %).';
+    msg.className = 'msg err';
+    return;
+  }
   const payload = {
     wifi_ssid: $('wifiSsid').value.trim(),
     bambuddy_url: $('bambuddyUrl').value.trim(),
@@ -1154,6 +1253,10 @@ $('formSettings').onsubmit = async (ev) => {
     highlight_timeout_s: timeoutValue,
     dim_timeout_min: dimValue,
     sleep_timeout_min: sleepValue,
+    temp_attention_c: tempAttention,
+    temp_warning_c: tempWarning,
+    humidity_attention_pct: humAttention,
+    humidity_warning_pct: humWarning,
     volume: volumeValue,
     mqtt_host: $('mqttHost').value.trim(),
     mqtt_port: mqttPort,

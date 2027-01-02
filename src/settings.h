@@ -20,7 +20,15 @@ struct ShelfSettings {
   std::string mqtt_username;
   std::string mqtt_password;
   std::string mqtt_discovery_prefix = MQTT_DISCOVERY_PREFIX_DEFAULT;
+  float temp_attention_c = SHELF_CLIMATE_TEMP_ATTENTION_DEFAULT_C;
+  float temp_warning_c = SHELF_CLIMATE_TEMP_WARNING_DEFAULT_C;
+  float humidity_attention_pct = SHELF_CLIMATE_HUM_ATTENTION_DEFAULT_PCT;
+  float humidity_warning_pct = SHELF_CLIMATE_HUM_WARNING_DEFAULT_PCT;
 };
+
+// Validate attention/warning thresholds (attention must be lower than warning).
+bool climateThresholdsValid(float temp_attention_c, float temp_warning_c,
+                            float humidity_attention_pct, float humidity_warning_pct);
 
 // Load settings from NVS (falling back to compile-time defaults from config.h).
 void settingsBegin();

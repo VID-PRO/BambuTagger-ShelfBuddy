@@ -90,6 +90,16 @@
 #define CLIMATE_POLL_MS 5000
 #define CLIMATE_DETECT_RETRY_MS 5000
 
+// Climate alert thresholds (exceeding values): attention = yellow, warning = red.
+#define SHELF_CLIMATE_TEMP_MIN_C -20.0f
+#define SHELF_CLIMATE_TEMP_MAX_C 80.0f
+#define SHELF_CLIMATE_HUM_MIN_PCT 0.0f
+#define SHELF_CLIMATE_HUM_MAX_PCT 100.0f
+#define SHELF_CLIMATE_TEMP_ATTENTION_DEFAULT_C 30.0f
+#define SHELF_CLIMATE_TEMP_WARNING_DEFAULT_C 35.0f
+#define SHELF_CLIMATE_HUM_ATTENTION_DEFAULT_PCT 50.0f
+#define SHELF_CLIMATE_HUM_WARNING_DEFAULT_PCT 60.0f
+
 // MQTT / Home Assistant MQTT Discovery defaults (host empty = disabled)
 #define MQTT_DEFAULT_PORT 1883
 #define MQTT_DISCOVERY_PREFIX_DEFAULT "homeassistant"

@@ -46,6 +46,7 @@ lv_obj_t *s_shelf_name = nullptr;
 lv_obj_t *s_page = nullptr;
 lv_obj_t *s_sub = nullptr;
 lv_obj_t *s_climate = nullptr;
+lv_obj_t *s_humidity = nullptr;
 lv_obj_t *s_hint = nullptr;
 lv_obj_t *s_icon_wifi = nullptr;
 lv_obj_t *s_icon_buddy = nullptr;
@@ -430,33 +431,56 @@ void updateNetStatus() {
 // Show temperature/humidity in the shelf header only while a sensor is
 // connected and returning valid readings. Hidden otherwise.
 void updateClimateDisplay() {
-  if (s_climate == nullptr || s_sub == nullptr) return;
+  if (s_climate == nullptr || s_humidity == nullptr || s_sub == nullptr) return;
   static bool last_show = false;
-  static char last_buf[48] = "";
+  static char last_temp[24] = "";
+  static char last_hum[16] = "";
   const ClimateState c = climateSnapshot();
+  const ShelfSettings cfg = settingsGet();
   const bool show = c.sensor_found && c.sensor_ok;
-  char buf[48];
-  buf[0] = '\0';
+  char temp_buf[24];
+  char hum_buf[16];
+  temp_buf[0] = '\0';
+  hum_buf[0] = '\0';
   if (show) {
-    snprintf(buf, sizeof(buf), "%.1f\xC2\xB0" "C  %.0f%%",
-             static_cast<double>(c.temperature_c), static_cast<double>(c.humidity_pct));
+    snprintf(temp_buf, sizeof(temp_buf), "%.1f\xC2\xB0" "C",
+             static_cast<double>(c.temperature_c));
+    snprintf(hum_buf, sizeof(hum_buf), "%.0f%%",
+             static_cast<double>(c.humidity_pct));
   }
+  const int temp_level = climateAlertLevel(c.temperature_c, cfg.temp_attention_c,
+                                          cfg.temp_warning_c);
+  const int hum_level = climateAlertLevel(c.humidity_pct, cfg.humidity_attention_pct,
+                                         cfg.humidity_warning_pct);
+  const uint32_t temp_color = temp_level >= 2 ? C_RED : (temp_level == 1 ? C_AMBER : C_TEXT);
+  const uint32_t hum_color = hum_level >= 2 ? C_RED : (hum_level == 1 ? C_AMBER : C_ACCENT);
+  lv_obj_set_style_text_color(s_climate, lv_color_hex(temp_color), 0);
+  lv_obj_set_style_text_color(s_humidity, lv_color_hex(hum_color), 0);
   if (show != last_show) {
     last_show = show;
-    lv_obj_set_width(s_sub, show ? 190 : 292);
-    if (show)
+    lv_obj_set_width(s_sub, show ? 154 : 292);
+    if (show) {
       lv_obj_remove_flag(s_climate, LV_OBJ_FLAG_HIDDEN);
-    else
+      lv_obj_remove_flag(s_humidity, LV_OBJ_FLAG_HIDDEN);
+    } else {
       lv_obj_add_flag(s_climate, LV_OBJ_FLAG_HIDDEN);
+      lv_obj_add_flag(s_humidity, LV_OBJ_FLAG_HIDDEN);
+    }
   }
   if (show) {
-    if (strcmp(buf, last_buf) != 0) {
-      strncpy(last_buf, buf, sizeof(last_buf) - 1);
-      last_buf[sizeof(last_buf) - 1] = '\0';
-      lv_label_set_text(s_climate, buf);
+    if (strcmp(temp_buf, last_temp) != 0) {
+      strncpy(last_temp, temp_buf, sizeof(last_temp) - 1);
+      last_temp[sizeof(last_temp) - 1] = '\0';
+      lv_label_set_text(s_climate, temp_buf);
+    }
+    if (strcmp(hum_buf, last_hum) != 0) {
+      strncpy(last_hum, hum_buf, sizeof(last_hum) - 1);
+      last_hum[sizeof(last_hum) - 1] = '\0';
+      lv_label_set_text(s_humidity, hum_buf);
     }
   } else {
-    last_buf[0] = '\0';
+    last_temp[0] = '\0';
+    last_hum[0] = '\0';
   }
 }
 
@@ -1648,10 +1672,15 @@ void uiBegin() {
   s_sub = makeLabel(s_root, 14, 67, 292, 16, "Loading...", &lv_font_montserrat_12, C_MUTED);
   lv_label_set_long_mode(s_sub, LV_LABEL_LONG_DOT);
 
-  s_climate = makeLabel(s_root, 208, 67, 98, 16, "", &lv_font_montserrat_12, C_ACCENT);
+  s_climate = makeLabel(s_root, 170, 66, 74, 20, "", &lv_font_montserrat_16, C_TEXT);
   lv_obj_set_style_text_align(s_climate, LV_TEXT_ALIGN_RIGHT, 0);
   lv_label_set_long_mode(s_climate, LV_LABEL_LONG_CLIP);
   lv_obj_add_flag(s_climate, LV_OBJ_FLAG_HIDDEN);
+
+  s_humidity = makeLabel(s_root, 246, 62, 60, 26, "", &lv_font_montserrat_20, C_ACCENT);
+  lv_obj_set_style_text_align(s_humidity, LV_TEXT_ALIGN_RIGHT, 0);
+  lv_label_set_long_mode(s_humidity, LV_LABEL_LONG_CLIP);
+  lv_obj_add_flag(s_humidity, LV_OBJ_FLAG_HIDDEN);
 
   makeBox(s_root, 0, 90, LCD_WIDTH, 1, 0x333333, 0);
 

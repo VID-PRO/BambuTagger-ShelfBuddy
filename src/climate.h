@@ -20,6 +20,13 @@ struct ClimateState {
   uint32_t last_publish_ms = 0;
 };
 
+// Returns 0 = normal, 1 = attention (yellow), 2 = warning (red).
+inline int climateAlertLevel(float value, float attention, float warning) {
+  if (!(value >= attention)) return 0;
+  if (value >= warning) return 2;
+  return 1;
+}
+
 // Starts the I2C climate sensor + optional Home Assistant MQTT discovery task.
 void climateBegin();
 
