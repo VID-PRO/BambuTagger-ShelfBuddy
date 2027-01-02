@@ -23,6 +23,14 @@
 
 namespace {
 
+bool s_lang_en = false;
+const char *tr(const char *de, const char *en) { return s_lang_en ? en : de; }
+int s_last_wifi = -1;
+int s_last_buddy = -1;
+bool s_climate_last_show = false;
+char s_climate_last_temp[24] = "";
+char s_climate_last_hum[16] = "";
+
 constexpr uint32_t C_BG = 0x141414;
 constexpr uint32_t C_BAR = 0x1E1E1E;
 constexpr uint32_t C_CARD = 0x262626;
@@ -371,15 +379,12 @@ int findShelfWithFreeSlot(const std::vector<ShelfPage> &shelves, int start) {
 void focusLocation(int location_id);
 
 std::string masked(const std::string &value) {
-  if (value.empty()) return "(empty)";
+  if (value.empty()) return tr("(leer)", "(empty)");
   const size_t n = std::min<size_t>(value.size(), 16);
   return std::string(n, '*');
 }
 
 void updateStatusIcons() {
-  static int last_wifi = -1;
-  static int last_buddy = -1;
-
   const wl_status_t ws = WiFi.status();
   int wifi_state;
   if (ws == WL_CONNECTED)
@@ -389,8 +394,8 @@ void updateStatusIcons() {
     wifi_state = 1;
   else
     wifi_state = 0;
-  if (wifi_state != last_wifi) {
-    last_wifi = wifi_state;
+  if (wifi_state != s_last_wifi) {
+    s_last_wifi = wifi_state;
     const uint32_t col = wifi_state == 2 ? C_ACCENT : (wifi_state == 1 ? C_AMBER : C_RED);
     lv_obj_set_style_text_color(s_icon_wifi, lv_color_hex(col), 0);
   }
@@ -405,8 +410,8 @@ void updateStatusIcons() {
     buddy_state = 0;  // no data, backend unreachable
   else
     buddy_state = 3;  // loading
-  if (buddy_state != last_buddy) {
-    last_buddy = buddy_state;
+  if (buddy_state != s_last_buddy) {
+    s_last_buddy = buddy_state;
     const uint32_t col = buddy_state == 2 ? C_ACCENT
                          : buddy_state == 1 ? C_AMBER
                          : buddy_state == 3 ? C_MUTED
@@ -424,7 +429,7 @@ void updateNetStatus() {
   } else if (wifiPortalApActive()) {
     snprintf(buf, sizeof(buf), "AP: %s / %s", SHELFBUDDY_AP_SSID, SHELFBUDDY_AP_PASSWORD);
   } else {
-    snprintf(buf, sizeof(buf), "WiFi: not connected");
+    snprintf(buf, sizeof(buf), "%s", tr("WLAN: nicht verbunden", "WiFi: not connected"));
   }
   lv_label_set_text(s_net_status, buf);
 }
@@ -433,9 +438,9 @@ void updateNetStatus() {
 // connected and returning valid readings. Hidden otherwise.
 void updateClimateDisplay() {
   if (s_climate == nullptr || s_humidity == nullptr || s_sub == nullptr) return;
-  static bool last_show = false;
-  static char last_temp[24] = "";
-  static char last_hum[16] = "";
+  bool &last_show = s_climate_last_show;
+  char *last_temp = s_climate_last_temp;
+  char *last_hum = s_climate_last_hum;
   const ClimateState c = climateSnapshot();
   const ShelfSettings cfg = settingsGet();
   const bool show = c.sensor_found && c.sensor_ok && s_climate_on_own_shelf;
@@ -501,15 +506,15 @@ void updateFieldLabels() {
     if (i == 6 || s_field_lbl[i] == nullptr) continue;
     std::string text;
     if (i == 4)
-      text = s_draft[i].empty() ? "(first shelf)" : s_draft[i];
+      text = s_draft[i].empty() ? tr("(erste Ablage)", "(first shelf)") : s_draft[i];
     else if (i == 5)
-      text = s_draft[i].empty() ? "(not set)" : s_draft[i] + " s";
+      text = s_draft[i].empty() ? tr("(nicht gesetzt)", "(not set)") : s_draft[i] + " s";
     else if (i == 7 || i == 8)
-      text = s_draft[i].empty() ? "(not set)" : s_draft[i] + " min";
+      text = s_draft[i].empty() ? tr("(nicht gesetzt)", "(not set)") : s_draft[i] + " min";
     else if (i == 1 || i == 3)
       text = masked(s_draft[i]);
     else
-      text = s_draft[i].empty() ? "(not set)" : s_draft[i];
+      text = s_draft[i].empty() ? tr("(nicht gesetzt)", "(not set)") : s_draft[i];
     lv_label_set_text(s_field_lbl[i], text.c_str());
     lv_obj_set_style_text_color(
         s_field_lbl[i],
@@ -608,24 +613,24 @@ void renderShelf() {
     lv_label_set_text(s_page, "");
     if (wifiPortalApActive()) {
       lv_label_set_text(s_sub, "AP: " SHELFBUDDY_AP_SSID " / " SHELFBUDDY_AP_PASSWORD);
-      showGridMessage("Join WiFi AP and open http://192.168.4.1", C_AMBER);
+      showGridMessage(tr("Mit WLAN-AP verbinden und http://192.168.4.1 oeffnen", "Join WiFi AP and open http://192.168.4.1"), C_AMBER);
     } else if (snap.error.empty()) {
-      lv_label_set_text(s_sub, "Loading...");
-      showGridMessage("Connecting to Bambuddy...", C_MUTED);
+      lv_label_set_text(s_sub, tr("Laden...", "Loading..."));
+      showGridMessage(tr("Verbinde mit Bambuddy...", "Connecting to Bambuddy..."), C_MUTED);
     } else {
       lv_label_set_text(s_sub, snap.error.c_str());
-      showGridMessage("Bambuddy not reachable", C_RED);
+      showGridMessage(tr("Bambuddy nicht erreichbar", "Bambuddy not reachable"), C_RED);
     }
-    lv_label_set_text(s_hint, "Swipe down: Settings");
+    lv_label_set_text(s_hint, tr("Nach unten: Einstellungen", "Swipe down: Settings"));
     return;
   }
 
   if (snap.shelves.empty()) {
-    lv_label_set_text(s_shelf_name, "No shelves");
-    lv_label_set_text(s_sub, "No storage locations in Bambuddy");
+    lv_label_set_text(s_shelf_name, tr("Keine Ablagen", "No shelves"));
+    lv_label_set_text(s_sub, tr("Keine Lagerorte in Bambuddy", "No storage locations in Bambuddy"));
     lv_label_set_text(s_page, "");
-    showGridMessage("No storage locations found in Bambuddy", C_MUTED);
-    lv_label_set_text(s_hint, "Swipe down: Settings");
+    showGridMessage(tr("Keine Lagerorte in Bambuddy gefunden", "No storage locations found in Bambuddy"), C_MUTED);
+    lv_label_set_text(s_hint, tr("Nach unten: Einstellungen", "Swipe down: Settings"));
     return;
   }
 
@@ -673,9 +678,9 @@ void renderShelf() {
         if (!label.empty()) label += " ";
         label += scan.color_name;
       }
-      if (label.empty()) label = "Spool #" + std::to_string(scan.spool_id);
+      if (label.empty()) label = std::string(tr("Spule #", "Spool #")) + std::to_string(scan.spool_id);
       if (scan.assigning) {
-        snprintf(sub_buf, sizeof(sub_buf), "%s -> saving...", label.c_str());
+        snprintf(sub_buf, sizeof(sub_buf), tr("%s -> speichern...", "%s -> saving..."), label.c_str());
       } else if (scan.location_id > 0) {
         std::string loc_name = findSlotDisplayName(snap, scan.location_id);
         bool on_this_shelf = false;
@@ -685,21 +690,21 @@ void renderShelf() {
             break;
           }
         }
-        if (!on_this_shelf) loc_name += " (other)";
+        if (!on_this_shelf) loc_name += tr(" (andere)", " (other)");
         snprintf(sub_buf, sizeof(sub_buf), "%s -> %s", label.c_str(), loc_name.c_str());
       } else if (scan.message == "No free slot") {
-        snprintf(sub_buf, sizeof(sub_buf), "%s - no free slot", label.c_str());
+        snprintf(sub_buf, sizeof(sub_buf), tr("%s - kein freier Platz", "%s - no free slot"), label.c_str());
       } else if (scan.message == "Shelf not found") {
-        snprintf(sub_buf, sizeof(sub_buf), "%s - shelf not found", label.c_str());
+        snprintf(sub_buf, sizeof(sub_buf), tr("%s - Ablage nicht gefunden", "%s - shelf not found"), label.c_str());
       } else if (!scan.error.empty()) {
-        snprintf(sub_buf, sizeof(sub_buf), "%s - assign failed", label.c_str());
+        snprintf(sub_buf, sizeof(sub_buf), tr("%s - Zuordnung fehlgeschlagen", "%s - assign failed"), label.c_str());
       } else {
-        snprintf(sub_buf, sizeof(sub_buf), "%s - tap free slot", label.c_str());
+        snprintf(sub_buf, sizeof(sub_buf), tr("%s - freien Platz antippen", "%s - tap free slot"), label.c_str());
       }
     } else if (!scan.error.empty()) {
-      snprintf(sub_buf, sizeof(sub_buf), "Lookup failed");
+      snprintf(sub_buf, sizeof(sub_buf), "%s", tr("Suche fehlgeschlagen", "Lookup failed"));
     } else {
-      snprintf(sub_buf, sizeof(sub_buf), "Unknown tag %.16s", scan.tag_uid.c_str());
+      snprintf(sub_buf, sizeof(sub_buf), tr("Unbekanntes Tag %.16s", "Unknown tag %.16s"), scan.tag_uid.c_str());
     }
   } else {
     std::string mat_text;
@@ -716,10 +721,10 @@ void renderShelf() {
       if (mat_text.size() > 38) break;
     }
     if (!mat_text.empty()) {
-      snprintf(sub_buf, sizeof(sub_buf), "%d / %d filled: %s", filled,
+      snprintf(sub_buf, sizeof(sub_buf), tr("%d / %d belegt: %s", "%d / %d filled: %s"), filled,
                (int) sh.slots.size(), mat_text.c_str());
     } else {
-      snprintf(sub_buf, sizeof(sub_buf), "%d / %d filled", filled, (int) sh.slots.size());
+      snprintf(sub_buf, sizeof(sub_buf), tr("%d / %d belegt", "%d / %d filled"), filled, (int) sh.slots.size());
     }
   }
   if (wifiPortalApActive() && !scan.has_tag) {
@@ -728,16 +733,16 @@ void renderShelf() {
   }
   lv_label_set_text(s_sub, sub_buf);
   if (pending && !scan.assigning)
-    lv_label_set_text(s_hint, "Tap a free slot to assign the spool");
+    lv_label_set_text(s_hint, tr("Freien Platz antippen, um Spule zuzuordnen", "Tap a free slot to assign the spool"));
   else if (scan.assigning)
-    lv_label_set_text(s_hint, "Saving location...");
+    lv_label_set_text(s_hint, tr("Speichere Ort...", "Saving location..."));
   else
-    lv_label_set_text(s_hint, n <= 1 ? "Swipe down: Settings"
-                                     : "Swipe down: Settings  |  Swipe left/right: Shelf");
+    lv_label_set_text(s_hint, n <= 1 ? tr("Nach unten: Einstellungen", "Swipe down: Settings")
+                                     : tr("Unten: Einstellungen  |  Links/rechts: Ablage", "Swipe down: Settings  |  Swipe left/right: Shelf"));
 
   const int m = (int) sh.slots.size();
   if (m == 0) {
-    showGridMessage("No storage locations on this shelf", C_MUTED);
+    showGridMessage(tr("Keine Lagerorte auf dieser Ablage", "No storage locations on this shelf"), C_MUTED);
     return;
   }
 
@@ -1052,25 +1057,25 @@ void buildKeyboard(lv_obj_t *card) {
   {
     lv_obj_t *row = kbMakeRow(keys);
     s_kb_shift_btn = kbMakeKey(row, "Shift", kbShiftCb, nullptr, C_ACCENT_D);
-    kbMakeKey(row, "Clear", kbClearCb, nullptr, C_KEY);
+    kbMakeKey(row, tr("Leeren", "Clear"), kbClearCb, nullptr, C_KEY);
     static const char *const SPACE = " ";
-    kbMakeKey(row, "Space", kbCharCb, (void *) SPACE, C_KEY, 2);
-    kbMakeKey(row, "Done", kbDoneCb, nullptr, C_ACCENT_D);
+    kbMakeKey(row, tr("Leer", "Space"), kbCharCb, (void *) SPACE, C_KEY, 2);
+    kbMakeKey(row, tr("Fertig", "Done"), kbDoneCb, nullptr, C_ACCENT_D);
   }
 }
 
 void openKeyboard(int field) {
   if (s_kb_modal == nullptr || s_kb_ta == nullptr || field < 0 || field > 8) return;
   s_kb_field = field;
-  static const char *const TITLES[9] = {"WiFi SSID",
-                                        "WiFi password",
-                                        "Bambuddy URL",
-                                        "Bambuddy API key",
-                                        "Shelf name",
-                                        "Highlight timeout (s)",
-                                        "Volume (0-100)",
-                                        "Dim after (minutes, 0=off)",
-                                        "Sleep after (minutes, 0=off)"};
+  const char *const TITLES[9] = {tr("WLAN-Name", "WiFi SSID"),
+                                 tr("WLAN-Passwort", "WiFi password"),
+                                 "Bambuddy URL",
+                                 tr("Bambuddy API-Schluessel", "Bambuddy API key"),
+                                 tr("Ablagenname", "Shelf name"),
+                                 tr("Hervorhebung (s)", "Highlight timeout (s)"),
+                                 tr("Lautstaerke (0-100)", "Volume (0-100)"),
+                                 tr("Dimmen (min, 0=aus)", "Dim after (minutes, 0=off)"),
+                                 tr("Schlafen (min, 0=aus)", "Sleep after (minutes, 0=off)")};
   lv_label_set_text(s_kb_title, TITLES[field]);
   lv_textarea_set_password_mode(s_kb_ta, field == 1 || field == 3);
   lv_textarea_set_max_length(
@@ -1122,7 +1127,7 @@ void openShelfPicker() {
     lv_label_set_long_mode(lbl, LV_LABEL_LONG_DOT);
   };
 
-  addChoice("", "(first shelf)", current.empty());
+  addChoice("", tr("(erste Ablage)", "(first shelf)"), current.empty());
   ShelfState snap = shelfApiSnapshot();
   bool current_found = current.empty();
   for (const auto &sh : snap.shelves) {
@@ -1131,11 +1136,11 @@ void openShelfPicker() {
     if (selected) current_found = true;
     addChoice(sh.name, sh.name, selected);
   }
-  if (!current_found) addChoice(current, current + " (not found)", true);
+  if (!current_found) addChoice(current, current + tr(" (nicht gefunden)", " (not found)"), true);
   if (snap.shelves.empty()) {
     lv_obj_t *lbl = makeLabel(
         s_shelf_list, 4, 8, 260, 44,
-        snap.loaded ? "No shelves found in Bambuddy" : "Loading shelves from Bambuddy...",
+        snap.loaded ? tr("Keine Ablagen in Bambuddy gefunden", "No shelves found in Bambuddy") : tr("Lade Ablagen von Bambuddy...", "Loading shelves from Bambuddy..."),
         &lv_font_montserrat_12, C_MUTED);
     lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
   }
@@ -1199,12 +1204,12 @@ void updateOtaModal() {
   lv_obj_set_style_opa(s_ota_check_btn, st.busy ? LV_OPA_50 : LV_OPA_COVER, 0);
   lv_obj_set_style_opa(s_ota_install_btn, can_update ? LV_OPA_COVER : LV_OPA_40, 0);
   if (st.busy) {
-    lv_label_set_text(s_ota_install_lbl, "Updating...");
+    lv_label_set_text(s_ota_install_lbl, tr("Aktualisiere...", "Updating..."));
   } else if (st.update_available) {
-    snprintf(buf, sizeof(buf), "Install v%s", st.latest_version.c_str());
+    snprintf(buf, sizeof(buf), tr("Installiere v%s", "Install v%s"), st.latest_version.c_str());
     lv_label_set_text(s_ota_install_lbl, buf);
   } else {
-    lv_label_set_text(s_ota_install_lbl, "Install Update");
+    lv_label_set_text(s_ota_install_lbl, tr("Update installieren", "Install Update"));
   }
 }
 
@@ -1256,7 +1261,7 @@ void buildOtaModal() {
   lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(back, [](lv_event_t *e) { (void) e; closeOtaModal(); }, LV_EVENT_CLICKED,
                       nullptr);
-  lv_obj_t *back_lbl = makeLabel(back, 0, 8, 64, 18, "Back", &lv_font_montserrat_14, C_TEXT);
+  lv_obj_t *back_lbl = makeLabel(back, 0, 8, 64, 18, tr("Zurueck", "Back"), &lv_font_montserrat_14, C_TEXT);
   lv_obj_set_style_text_align(back_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
   lv_obj_t *title = makeLabel(s_ota_modal, 78, 13, 164, 24, "GitHub OTA",
@@ -1264,9 +1269,9 @@ void buildOtaModal() {
   lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
   makeBox(s_ota_modal, 0, 50, LCD_WIDTH, 1, 0x333333, 0);
 
-  makeLabel(s_ota_modal, 12, 60, 296, 14, "Installed version", &lv_font_montserrat_12, C_MUTED);
+  makeLabel(s_ota_modal, 12, 60, 296, 14, tr("Installierte Version", "Installed version"), &lv_font_montserrat_12, C_MUTED);
   s_ota_current_lbl = makeLabel(s_ota_modal, 12, 75, 296, 20, "", &lv_font_montserrat_16, C_TEXT);
-  makeLabel(s_ota_modal, 12, 101, 296, 14, "Latest GitHub release", &lv_font_montserrat_12,
+  makeLabel(s_ota_modal, 12, 101, 296, 14, tr("Neuestes GitHub-Release", "Latest GitHub release"), &lv_font_montserrat_12,
             C_MUTED);
   s_ota_latest_lbl = makeLabel(s_ota_modal, 12, 116, 296, 20, "-", &lv_font_montserrat_16,
                                C_ACCENT);
@@ -1288,7 +1293,7 @@ void buildOtaModal() {
                                 C_MUTED);
   lv_obj_set_style_text_align(s_ota_percent_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
-  s_ota_status_lbl = makeLabel(s_ota_modal, 12, 194, 296, 68, "Not checked yet",
+  s_ota_status_lbl = makeLabel(s_ota_modal, 12, 194, 296, 68, tr("Noch nicht geprueft", "Not checked yet"),
                                &lv_font_montserrat_12, C_TEXT);
   lv_label_set_long_mode(s_ota_status_lbl, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_align(s_ota_status_lbl, LV_TEXT_ALIGN_CENTER, 0);
@@ -1296,20 +1301,22 @@ void buildOtaModal() {
   s_ota_check_btn = makeBox(s_ota_modal, 10, 274, 300, 40, 0x2D2D2D, 8, 1, C_BORDER);
   lv_obj_add_flag(s_ota_check_btn, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(s_ota_check_btn, otaCheckCb, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t *check_lbl = makeLabel(s_ota_check_btn, -1, 10, 300, 20, "Check GitHub",
+  lv_obj_t *check_lbl = makeLabel(s_ota_check_btn, -1, 10, 300, 20, tr("GitHub pruefen", "Check GitHub"),
                                   &lv_font_montserrat_16, C_TEXT);
   lv_obj_set_style_text_align(check_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
   s_ota_install_btn = makeBox(s_ota_modal, 10, 322, 300, 44, C_ACCENT_D, 8, 1, C_ACCENT);
   lv_obj_add_flag(s_ota_install_btn, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(s_ota_install_btn, otaInstallCb, LV_EVENT_CLICKED, nullptr);
-  s_ota_install_lbl = makeLabel(s_ota_install_btn, -1, 12, 300, 20, "Install Update",
+  s_ota_install_lbl = makeLabel(s_ota_install_btn, -1, 12, 300, 20, tr("Update installieren", "Install Update"),
                                 &lv_font_montserrat_16, C_TEXT);
   lv_obj_set_style_text_align(s_ota_install_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
   lv_obj_t *hint = makeLabel(s_ota_modal, 12, 382, 296, 70,
-                             "Downloads firmware.bin from the latest GitHub release, "
-                             "verifies SHA-256 and restarts automatically.",
+                             tr("Laedt firmware.bin aus dem neuesten GitHub-Release, "
+                                "prueft die SHA-256 und startet automatisch neu.",
+                                "Downloads firmware.bin from the latest GitHub release, "
+                                "verifies SHA-256 and restarts automatically."),
                              &lv_font_montserrat_12, C_DIM);
   lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
@@ -1346,17 +1353,17 @@ void saveCb(lv_event_t *e) {
   const std::string sleep_txt = trimCopy(s_draft[8]);
 
   if (ssid.empty()) {
-    lv_label_set_text(s_msg, "WiFi SSID must not be empty.");
+    lv_label_set_text(s_msg, tr("WLAN-Name darf nicht leer sein.", "WiFi SSID must not be empty."));
     lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
     return;
   }
   if (!(url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0)) {
-    lv_label_set_text(s_msg, "Bambuddy URL must start with http:// or https://");
+    lv_label_set_text(s_msg, tr("Bambuddy URL muss mit http:// oder https:// beginnen", "Bambuddy URL must start with http:// or https://"));
     lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
     return;
   }
   if (key.empty()) {
-    lv_label_set_text(s_msg, "Bambuddy API key must not be empty.");
+    lv_label_set_text(s_msg, tr("Bambuddy API-Schluessel darf nicht leer sein.", "Bambuddy API key must not be empty."));
     lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
     return;
   }
@@ -1364,7 +1371,7 @@ void saveCb(lv_event_t *e) {
   const long timeout_s = strtol(timeout_txt.c_str(), &timeout_end, 10);
   if (timeout_txt.empty() || timeout_end == timeout_txt.c_str() || *timeout_end != '\0' ||
       timeout_s < SHELF_TIMEOUT_MIN_S || timeout_s > SHELF_TIMEOUT_MAX_S) {
-    lv_label_set_text(s_msg, "Highlight timeout must be 1-3600 seconds.");
+    lv_label_set_text(s_msg, tr("Hervorhebung muss 1-3600 Sekunden sein.", "Highlight timeout must be 1-3600 seconds."));
     lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
     return;
   }
@@ -1372,7 +1379,7 @@ void saveCb(lv_event_t *e) {
   const long volume = strtol(volume_txt.c_str(), &volume_end, 10);
   if (volume_txt.empty() || volume_end == volume_txt.c_str() || *volume_end != '\0' ||
       volume < 0 || volume > SHELF_VOLUME_MAX) {
-    lv_label_set_text(s_msg, "Volume must be 0-100 %.");
+    lv_label_set_text(s_msg, tr("Lautstaerke muss 0-100 % sein.", "Volume must be 0-100 %."));
     lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
     return;
   }
@@ -1380,7 +1387,7 @@ void saveCb(lv_event_t *e) {
   const long dim_min = strtol(dim_txt.c_str(), &dim_end, 10);
   if (dim_txt.empty() || dim_end == dim_txt.c_str() || *dim_end != '\0' || dim_min < 0 ||
       dim_min > SHELF_SCREEN_TIMEOUT_MAX_MIN) {
-    lv_label_set_text(s_msg, "Dim time must be 0-1440 minutes.");
+    lv_label_set_text(s_msg, tr("Dimmen muss 0-1440 Minuten sein.", "Dim time must be 0-1440 minutes."));
     lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
     return;
   }
@@ -1388,7 +1395,7 @@ void saveCb(lv_event_t *e) {
   const long sleep_min = strtol(sleep_txt.c_str(), &sleep_end, 10);
   if (sleep_txt.empty() || sleep_end == sleep_txt.c_str() || *sleep_end != '\0' ||
       sleep_min < 0 || sleep_min > SHELF_SCREEN_TIMEOUT_MAX_MIN) {
-    lv_label_set_text(s_msg, "Sleep time must be 0-1440 minutes.");
+    lv_label_set_text(s_msg, tr("Schlafen muss 0-1440 Minuten sein.", "Sleep time must be 0-1440 minutes."));
     lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
     return;
   }
@@ -1404,13 +1411,13 @@ void saveCb(lv_event_t *e) {
   cfg.dim_timeout_min = static_cast<uint16_t>(dim_min);
   cfg.sleep_timeout_min = static_cast<uint16_t>(sleep_min);
   if (!settingsSave(cfg)) {
-    lv_label_set_text(s_msg, "Could not save settings.");
+    lv_label_set_text(s_msg, tr("Einstellungen konnten nicht gespeichert werden.", "Could not save settings."));
     lv_obj_set_style_text_color(s_msg, lv_color_hex(C_RED), 0);
     return;
   }
   s_highlight_timeout_ms = static_cast<uint32_t>(timeout_s) * 1000u;
   s_shelf_setting = shelf_name;
-  lv_label_set_text(s_msg, "Saved - restarting...");
+  lv_label_set_text(s_msg, tr("Gespeichert - Neustart...", "Saved - restarting..."));
   lv_obj_set_style_text_color(s_msg, lv_color_hex(C_ACCENT), 0);
   s_reboot_at = millis() + 1500;
 }
@@ -1435,10 +1442,10 @@ void buildSettingsPage() {
   lv_obj_t *back = makeBox(s_settings, 8, 8, 64, 34, 0x2D2D2D, 7, 1, 0x444444);
   lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(back, backCb, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t *back_lbl = makeLabel(back, 0, 8, 64, 18, "Back", &lv_font_montserrat_14, C_TEXT);
+  lv_obj_t *back_lbl = makeLabel(back, 0, 8, 64, 18, tr("Zurueck", "Back"), &lv_font_montserrat_14, C_TEXT);
   lv_obj_set_style_text_align(back_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
-  lv_obj_t *title = makeLabel(s_settings, 78, 13, 164, 24, "Settings",
+  lv_obj_t *title = makeLabel(s_settings, 78, 13, 164, 24, tr("Einstellungen", "Settings"),
                               &lv_font_montserrat_20, C_ACCENT);
   lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
 
@@ -1455,10 +1462,10 @@ void buildSettingsPage() {
   s_net_status = makeLabel(s_settings, 10, 52, 300, 14, "", &lv_font_montserrat_12, C_MUTED);
   lv_label_set_long_mode(s_net_status, LV_LABEL_LONG_DOT);
 
-  static const char *const FIELD_NAMES[9] = {
-      "WiFi SSID", "WiFi password", "Bambuddy URL", "Bambuddy API key",
-      "Shelf name", "Highlight timeout (s)", "Volume (0-100)",
-      "Dim (min, 0=off)", "Sleep (min, 0=off)"};
+  const char *const FIELD_NAMES[9] = {
+      tr("WLAN-Name", "WiFi SSID"), tr("WLAN-Passwort", "WiFi password"), "Bambuddy URL", tr("Bambuddy API-Schluessel", "Bambuddy API key"),
+      tr("Ablagenname", "Shelf name"), tr("Hervorhebung (s)", "Highlight timeout (s)"), tr("Lautstaerke (0-100)", "Volume (0-100)"),
+      tr("Dimmen (min, 0=aus)", "Dim (min, 0=off)"), tr("Schlafen (min, 0=aus)", "Sleep (min, 0=off)")};
   // 8 rows: the two screensaver timeouts share the last row side by side.
   const int row_y[8] = {66, 102, 138, 174, 210, 246, 282, 318};
   for (int i = 0; i < 9; i++) {
@@ -1501,7 +1508,7 @@ void buildSettingsPage() {
   lv_obj_t *save = makeBox(s_settings, 10, 356, 300, 30, C_ACCENT_D, 8, 1, C_ACCENT);
   lv_obj_add_flag(save, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(save, saveCb, LV_EVENT_CLICKED, nullptr);
-  lv_obj_t *save_lbl = makeLabel(save, 0, 5, 300, 20, "Save & Restart",
+  lv_obj_t *save_lbl = makeLabel(save, 0, 5, 300, 20, tr("Speichern & Neustart", "Save & Restart"),
                                  &lv_font_montserrat_16, C_TEXT);
   lv_obj_set_style_text_align(save_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
@@ -1510,7 +1517,7 @@ void buildSettingsPage() {
   lv_obj_set_style_text_align(s_msg, LV_TEXT_ALIGN_CENTER, 0);
 
   lv_obj_t *hint = makeLabel(s_settings, 0, 458, LCD_WIDTH, 16,
-                             "Swipe up or Back to close", &lv_font_montserrat_12, C_DIM);
+                             tr("Nach oben oder Zurueck zum Schliessen", "Swipe up or Back to close"), &lv_font_montserrat_12, C_DIM);
   lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
 
   lv_obj_add_flag(s_settings, LV_OBJ_FLAG_HIDDEN);
@@ -1567,14 +1574,14 @@ void buildSettingsPage() {
       LV_EVENT_CLICKED, nullptr);
 
   lv_obj_t *shelf_card = makeBox(s_shelf_modal, 10, 62, 300, 360, 0x2D2D2D, 12, 2, 0x3D3D3D);
-  lv_obj_t *shelf_title = makeLabel(shelf_card, 12, 12, 190, 20, "Select shelf",
+  lv_obj_t *shelf_title = makeLabel(shelf_card, 12, 12, 190, 20, tr("Ablage waehlen", "Select shelf"),
                                     &lv_font_montserrat_16, C_ACCENT);
   lv_label_set_long_mode(shelf_title, LV_LABEL_LONG_DOT);
   lv_obj_t *shelf_close = makeBox(shelf_card, 240, 8, 48, 26, C_KEY, 6, 1, C_KEY_BRD);
   lv_obj_add_flag(shelf_close, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(shelf_close, [](lv_event_t *e) { (void) e; closeShelfPicker(); },
                       LV_EVENT_CLICKED, nullptr);
-  lv_obj_t *shelf_close_lbl = makeLabel(shelf_close, 0, 5, 48, 16, "Close",
+  lv_obj_t *shelf_close_lbl = makeLabel(shelf_close, 0, 5, 48, 16, tr("Schliessen", "Close"),
                                         &lv_font_montserrat_12, C_TEXT);
   lv_obj_set_style_text_align(shelf_close_lbl, LV_TEXT_ALIGN_CENTER, 0);
 
@@ -1587,7 +1594,7 @@ void buildSettingsPage() {
   lv_obj_set_scrollbar_mode(s_shelf_list, LV_SCROLLBAR_MODE_AUTO);
 
   lv_obj_t *shelf_hint = makeLabel(shelf_card, 0, 330, 300, 16,
-                                   "Tap a shelf, then Save & Restart",
+                                   tr("Ablage antippen, dann Speichern & Neustart", "Tap a shelf, then Save & Restart"),
                                    &lv_font_montserrat_12, C_DIM);
   lv_obj_set_style_text_align(shelf_hint, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_add_flag(s_shelf_modal, LV_OBJ_FLAG_HIDDEN);
@@ -1595,28 +1602,16 @@ void buildSettingsPage() {
   buildOtaModal();
 }
 
-}  // namespace
-
-void uiBegin() {
-  const ShelfSettings cfg = settingsGet();
-  s_draft[0] = cfg.wifi_ssid;
-  s_draft[1] = cfg.wifi_password;
-  s_draft[2] = cfg.bambuddy_url;
-  s_draft[3] = cfg.bambuddy_api_key;
-  s_draft[4] = cfg.shelf_name;
-  s_shelf_setting = cfg.shelf_name;
-  uint16_t timeout_s = cfg.highlight_timeout_s;
-  if (timeout_s < SHELF_TIMEOUT_MIN_S || timeout_s > SHELF_TIMEOUT_MAX_S) {
-    timeout_s = SHELF_TIMEOUT_DEFAULT_S;
+void buildUi() {
+  if (s_root != nullptr) {
+    lv_obj_delete(s_root);
+    s_root = nullptr;
   }
-  s_draft[5] = std::to_string(timeout_s);
-  uint8_t volume = cfg.volume;
-  if (volume > SHELF_VOLUME_MAX) volume = SHELF_VOLUME_DEFAULT;
-  s_draft[6] = std::to_string(volume);
-  s_draft[7] = std::to_string(cfg.dim_timeout_min);
-  s_draft[8] = std::to_string(cfg.sleep_timeout_min);
-  s_highlight_timeout_ms = static_cast<uint32_t>(timeout_s) * 1000u;
-
+  s_last_wifi = -1;
+  s_last_buddy = -1;
+  s_climate_last_show = false;
+  s_climate_last_temp[0] = '\0';
+  s_climate_last_hum[0] = '\0';
   s_root = lv_obj_create(lv_screen_active());
   lv_obj_set_pos(s_root, 0, 0);
   lv_obj_set_size(s_root, LCD_WIDTH, LCD_HEIGHT);
@@ -1674,7 +1669,7 @@ void uiBegin() {
   s_page = makeLabel(s_root, 244, 37, 62, 22, "", &lv_font_montserrat_16, C_ACCENT);
   lv_obj_set_style_text_align(s_page, LV_TEXT_ALIGN_RIGHT, 0);
 
-  s_sub = makeLabel(s_root, 14, 67, 292, 16, "Loading...", &lv_font_montserrat_12, C_MUTED);
+  s_sub = makeLabel(s_root, 14, 67, 292, 16, tr("Laden...", "Loading..."), &lv_font_montserrat_12, C_MUTED);
   lv_label_set_long_mode(s_sub, LV_LABEL_LONG_DOT);
 
   s_climate = makeLabel(s_root, 170, 66, 74, 20, "", &lv_font_montserrat_16, C_TEXT);
@@ -1707,11 +1702,42 @@ void uiBegin() {
   s_seen_wifi_gen = wifiPortalGeneration();
 }
 
+}  // namespace
+
+void uiBegin() {
+  const ShelfSettings cfg = settingsGet();
+  s_lang_en = cfg.language == "en";
+  s_draft[0] = cfg.wifi_ssid;
+  s_draft[1] = cfg.wifi_password;
+  s_draft[2] = cfg.bambuddy_url;
+  s_draft[3] = cfg.bambuddy_api_key;
+  s_draft[4] = cfg.shelf_name;
+  s_shelf_setting = cfg.shelf_name;
+  uint16_t timeout_s = cfg.highlight_timeout_s;
+  if (timeout_s < SHELF_TIMEOUT_MIN_S || timeout_s > SHELF_TIMEOUT_MAX_S) {
+    timeout_s = SHELF_TIMEOUT_DEFAULT_S;
+  }
+  s_draft[5] = std::to_string(timeout_s);
+  uint8_t volume = cfg.volume;
+  if (volume > SHELF_VOLUME_MAX) volume = SHELF_VOLUME_DEFAULT;
+  s_draft[6] = std::to_string(volume);
+  s_draft[7] = std::to_string(cfg.dim_timeout_min);
+  s_draft[8] = std::to_string(cfg.sleep_timeout_min);
+  s_highlight_timeout_ms = static_cast<uint32_t>(timeout_s) * 1000u;
+  buildUi();
+}
+
 void uiLoop() {
   const uint32_t now = millis();
   static uint32_t last_icons = 0;
   if (now - last_icons >= 500) {
     last_icons = now;
+    const bool lang_en = settingsGet().language == "en";
+    if (lang_en != s_lang_en) {
+      s_lang_en = lang_en;
+      buildUi();
+      return;
+    }
     updateStatusIcons();
     updateClimateDisplay();
     if (s_settings != nullptr && !lv_obj_has_flag(s_settings, LV_OBJ_FLAG_HIDDEN)) {

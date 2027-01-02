@@ -1401,6 +1401,213 @@ refreshOta();
 setInterval(refreshStatus, 4000);
 setInterval(refreshShelves, 5000);
 </script>
+<script>
+(function () {
+  'use strict';
+  var DICT = {"' + (wifiOk ? 'Online' : 'Offline') + '":"' + (wifiOk? 'Online': 'Offline') + '","(Passwort aus":"(Password off","(nach unten wischen) bereit.":"(swipe down) ready.",") und USB-Flash zur Verfügung.":") and USB flash available.",") und installiert":") and installed",").textContent = o.status ||":").textContent = o.status ||",").textContent = sh.name || sh.path ||":").textContent = sh.name || sh.path ||","+ (s.version ||":"+ (see version ||","-65 dBm":"-65dBm","0 = nie. Standard 10 Minuten; Backlight aus. Tippen weckt das Display.":"0 = never. Default 10 minutes; Backlight off. Tapping wakes up the display.","0 = nie. Standard 5 Minuten; Backlight auf 20 %.":"0 = never. Default 5 minutes; Backlight to 20%.","0m 25s":"0m 25s","1.9 MB":"1.9MB","178 KB":"178KB","1–3600 Sekunden, Standard 10.":"1-3600 seconds, default 10.","2 Regale · 5 / 20 belegt":"2 shelves · 5/20 occupied","21 Lagerorte":"21 storage locations","23.4 °C":"23.4°C","23.4°C":"23.4°C","5 / 20 filled · PLA, PETG":"5 / 20 filled PLA, PETG","API-Key aus Bambuddy unter Einstellungen → API.":"API key from Bambuddy under Settings → API.","Aktuelles Regal":"Current shelf","Alle Regale":"All shelves","Alle Regale aus Bambuddy mit ihren Lagerorten und den Farb-Swatches der zugeordneten Spulen. Die Anzeige aktualisiert sich automatisch alle 5 Sekunden.":"All shelves from Bambuddy with their storage locations and the color swatches of the assigned spools. The display updates automatically every 5 seconds.","Anzeige":"Display","BAMBUDDY":"BAMBUDDY","BME280":"BME280","Backend-Verbindung":"Backend connection","BambuTagger":"BambuTagger","BambuTagger Logo":"BambuTagger logo","BambuTagger ShelfBuddy":"BambuTagger-ShelfBuddy","BambuTagger ShelfBuddy v1.0.3 · 192.168.88.184 · Uptime 0m 25s":"BambuTagger-ShelfBuddy v1.0.3 · 192.168.88.184 · Uptime 0m 25s","Bambuddy":"Bambuddy","Bambuddy & WiFi":"Bambuddy & WiFi","Bambuddy API-Key":"Bambuddy API Key","Bambuddy URL":"Bambuddy URL","Bambuddy getrennt":"Bambuddy disconnected","Belegt":"Occupied","Belegte Lagerorte":"Occupied storage locations","Belegung":"occupancy","Benutzername":"Username","Bestätigungston bei erfolgreichem RFID-Scan. 0 = aus, Standard 60.":"Confirmation tone for successful RFID scan. 0 = off, default 60.","Billy-01":"Billy-01","Der WT32-SC01 Plus zeigt die Bambuddy-Lagerorte eines Regals im Portrait-Format: ein Display pro Regal, Wischen wechselt das Regal, die Farbkreise zeigen die zugeordneten Spulen.":"The WT32-SC01 Plus shows the Bambuddy storage locations of a shelf in portrait format: one display per shelf, swiping changes the shelf, the color circles show the assigned spools.","Dimmen nach (Minuten)":"Dimming after (minutes)","Discovery Prefix":"Discovery prefix","Display-Vorschau 320×480 · Startregal konfigurierbar, Swipe links/rechts wechselt das Regal, Swipe nach unten öffnet die Einstellungen.":"Display preview 320×480 · Start shelf configurable, swipe left/right changes the shelf, swipe down opens the settings.","DryBoxen":"DryBoxes","Einstellungen":"Settings","Einstellungen · Netzwerk & Bambuddy":"Settings · Network & Bambuddy","Einstellungen · Netzwerk &amp; Bambuddy":"Settings · Network & Bambuddy","Einstellungen öffnen":"Open Settings","Erstes Regal (automatisch)":"First shelf (automatic)","Firmware":"Firmware","Firmware-Update":"Firmware update","GERÄT":"DEVICE","Gerät &":"Device &","Gerät &amp;":"Device &","Gerät neu starten":"Restart device","GitHub-OTA":"GitHub OTA","HA-Entities":"HA entities","HOME ASSISTANT":"HOME ASSISTANT","Hardware-, Netzwerk- und Speicherinformationen des WT32-SC01 Plus.":"WT32-SC01 Plus hardware, network and storage information.","Hauptnavigation":"Main navigation","Heap frei":"Heap free","Hervorhebung & Screensaver":"Highlighting & Screensaver","Hostname":"hostname","Hostname / mDNS":"Hostname / mDNS","IP-Adresse":"IP address","Im Drucker":"In the printer","Installiert":"Installed","I²C-Sensor":"I²C sensor","I²C-Sensor am DEBUG-Header:":"I²C sensor on DEBUG header:","KLIMA":"CLIMATE","Keine Lagerorte auf diesem Regal.":"No storage locations on this shelf.","Keine Regale/Lagerorte in Bambuddy gefunden.":"No shelves/storage locations found in Bambuddy.","Keine WLAN-Netze gefunden.":"No WiFi networks found.","Klima & Home Assistant":"Climate & Home Assistant","Klima · Temperatur":"Climate · Temperature","Klimawerte":"Climate values","Ko-fi":"Ko-fi","Lautstärke":"Volume","Leer = MQTT/Home Assistant deaktiviert. Meist der Mosquitto-/HA-Broker auf Port 1883.":"Blank = MQTT/Home Assistant disabled. Mostly the Mosquitto/HA broker on port 1883.","Leer lassen, um das gespeicherte Passwort zu behalten.":"Leave blank to keep the saved password.","Letzter Fehler":"Last mistake","Live-Status":"Live status","Live-Vorschau":"Live preview","Luftfeuchte":"Humidity","Luftfeuchtigkeit Achtung (gelb) in %":"Humidity Caution (yellow) in %","Luftfeuchtigkeit Warnung (rot) in %":"Humidity warning (red) in %","MQTT":"MQTT","MQTT Discovery":"MQTT Discovery","MQTT-Broker Host":"MQTT broker host","Mit":"Use","Navigation":"Navigation","Netzwerk auswählen oder SSID eingeben; das Passwort wird nur bei Bedarf geändert.":"Select network or enter SSID; the password is only changed if necessary.","Neuestes Release":"Latest release","Neustart":"Restart","Nicht geprüft":"Not checked","Offline":"Offline","Online":"Online","PETG":"PETG","PETG 84%":"PETG 84%","PETG 87%":"PETG 87%","PETG · Brown · Bambu Lab · 84 % rest":"PETG · Brown · Bambu Lab · 84% rest","PETG · White · Bambu Lab · 87 % rest":"PETG · White · Bambu Lab · 87% rest","PLA":"PLA","PLA 100%":"PLA 100%","PLA · Blue · Bambu Lab · 100 % rest":"PLA · Blue · Bambu Lab · 100% rest","PLA · Grey · Bambu Lab · 100 % rest":"PLA · Gray · Bambu Lab · 100% rest","PLA · Yellow · Bambu Lab · 100 % rest":"PLA · Yellow · Bambu Lab · 100% rest","PSRAM frei":"PSRAM free","Passwort":"Password","Pin 3 (GPIO43) = SCL, Pin 4 (GPIO44) = SDA, Pin 2 = 3,3 V, Pin 7 = GND. Automatische Erkennung: SHT31/SHT35, SHT40/SHT41/SHT45 (0x44/0x45), SHT21/Si7021 (0x40), AHT20/AHT21 (0x38), BME280 (0x76/0x77). Module mit 3,3 V und Pull-ups verwenden.":"Pin 3 (GPIO43) = SCL, Pin 4 (GPIO44) = SDA, Pin 2 = 3.3V, Pin 7 = GND. Automatic detection: SHT31/SHT35, SHT40/SHT41/SHT45 (0x44/0x45), SHT21/Si7021 (0x40), AHT20/AHT21 (0x38), BME280 (0x76/0x77). Use modules with 3.3 V and pull-ups.","Port":"Port","Prüft das neueste Release auf GitHub (":"Check the latest release on GitHub (","R1 C1":"R1 C1","R1 C2":"R1 C2","R1 C3":"R1 C3","R1 C4":"R1 C4","R1 C5":"R1 C5","R2 C1":"R2 C1","R2 C2":"R2 C2","R2 C3":"R2 C3","R2 C4":"R2 C4","R2 C5":"R2 C5","R3 C1":"R3 C1","R3 C2":"R3 C2","R3 C3":"R3 C3","R3 C4":"R3 C4","R3 C5":"R3 C5","R4 C1":"R4 C1","R4 C2":"R4 C2","R4 C3":"R4 C3","R4 C4":"R4 C4","R4 C5":"R4 C5","RSSI":"RSSI","RayStream_2":"RayStream_2","RayStream_2 · -65 dBm":"RayStream_2 · -65 dBm","Regal":"Shelf","Regal Name":"Shelf name","Regal-":"Shelf ","Regale":"Shelves","Regale &":"Shelves &","Regale ansehen":"View shelves","Regale · Bambuddy Lagerorte":"Shelves · Bambuddy storage locations","Release auf GitHub öffnen ↗":"Open release on GitHub ↗","Release prüfen":"Check release","SHELFBUDDY":"SHELFBUDDY","Scan":"Scan","Scan fehlgeschlagen: ' + escapeHtml(e.message) + '":"Scan failed: ' + escapeHtml(e.message) + '","Schlafen nach (Minuten)":"Sleep after (minutes)","Schwellwerte Temperatur & Luftfeuchtigkeit":"Temperature & humidity thresholds","Schwellwerte Temperatur &amp; Luftfeuchtigkeit":"Temperature & humidity thresholds","Sensor":"sensor","Settings":"Settings","ShelfBuddy":"ShelfBuddy","ShelfBuddy liest Lagerorte und Spulen direkt aus Bambuddy.":"ShelfBuddy reads storage locations and spools directly from Bambuddy.","ShelfBuddy online":"ShelfBuddy online","So sieht das Startregal auf dem Display aus (Portrait 320×480, Wischen wechselt das Regal).":"This is what the starting shelf looks like on the display (portrait 320×480, swiping changes the shelf).","Speichern & Neustart":"Save & Restart","Speichern &amp; Neustart":"Save & Restart","Spulen mit Lagerort":"Spools with storage location","Standard:":"Default:","Startet den ShelfBuddy neu; Einstellungen bleiben erhalten.":"Restarts ShelfBuddy; Settings are retained.","Startregal aus Bambuddy auswählen. „Erstes Regal“ = automatisch. Ist das Regal voll, wird das nächste Regal mit freien Plätzen angezeigt.":"Select starting shelf from Bambuddy. “First shelf” = automatic. If the shelf is full, the next shelf with free spaces is displayed.","Status":"Status","Suche WLAN-Netze…":"Search WiFi networks…","Swipe down: Settings | Swipe left/right: Shelf":"Swipe down: Settings | Swipe left/right: Shelf","System":"System","System · Gerät & Firmware":"System · Device & Firmware","System · Gerät &amp; Firmware":"System · Device & Firmware","Temperatur":"Temperature","Temperatur Achtung (gelb) in °C":"Temperature attention (yellow) in °C","Temperatur Warnung (rot) in °C":"Temperature warning (red) in °C","Temperatur und Luftfeuchtigkeit werden per MQTT-Discovery an Home Assistant veröffentlicht. Dort erscheinen zwei Sensoren, die Bambuddy unter „Home Assistant Sensors (Storage Locations)“ zugeordnet werden können.":"Temperature and humidity are published to Home Assistant via MQTT discovery. Two sensors appear there that can be assigned to Bambuddy under “Home Assistant Sensors (Storage Locations)”.","Timeout (Sekunden)":"Timeout (seconds)","Timeout f&#252;r die Scan-Hervorhebung sowie Dimmen/Schlafen des Backlights nach Inaktivit&#228;t.":"Scan highlight timeout and backlight dim/sleep after inactivity.","Timeout für die Scan-Hervorhebung sowie Dimmen/Schlafen des Backlights nach Inaktivität.":"Scan highlight timeout and backlight dim/sleep after inactivity.","Ton testen":"Test sound","Update installieren":"Install update","Uptime":"Uptime","VID-PRO/BambuTagger-ShelfBuddy":"VID-PRO/BambuTagger-ShelfBuddy","Verbinde…":"Connect…","Verbindung":"Connection","Verbunden":"Connected","WLAN":"WiFi","WLAN-Name":"WiFi name","WLAN-Setup-AP aktiv:":"WiFi setup AP active:","WT32-SC01 Plus":"WT32-SC01 Plus","Wartung":"Maintenance","Weitere Update-Wege:":"Further update methods:","Werte ab dem Achtungs-Schwellwert werden gelb, ab dem Warnungs-Schwellwert rot dargestellt – auf dem Display und in der Web-UI. Der Achtungs-Wert muss unter dem Warnungs-Wert liegen.":"Values above the warning threshold are shown in yellow, and above the warning threshold are shown in red - on the display and in the web UI. The Caution value must be below the Warning value.","WiFi":"WiFi","WiFi Passwort":"WiFi password","WiFi SSID":"WiFi SSID","WiFi getrennt":"WiFi disconnected","WiFi, Bambuddy-Verbindung, Regal Name und Hervorhebungs-Timeout werden im Flash (NVS) gespeichert. Dieselben Einstellungen stehen auf dem Touchscreen unter":"WiFi, Bambuddy connection, shelf name and highlight timeout are stored in Flash (NVS). The same settings are available on the touchscreen","Zusätzlich stehen PlatformIO/ArduinoOTA über":"Additionally, PlatformIO/ArduinoOTA are available","auf einen Blick":"at a glance","billy-01/r1c1":"billy-01/r1c1","billy-01/r1c2":"billy-01/r1c2","billy-01/r1c3":"billy-01/r1c3","billy-01/r1c4":"billy-01/r1c4","billy-01/r1c5":"billy-01/r1c5","billy-01/r2c1":"billy-01/r2c1","billy-01/r2c2":"billy-01/r2c2","billy-01/r2c3":"billy-01/r2c3","billy-01/r2c4":"billy-01/r2c4","billy-01/r2c5":"billy-01/r2c5","billy-01/r3c1":"billy-01/r3c1","billy-01/r3c2":"billy-01/r3c2","billy-01/r3c3":"billy-01/r3c3","billy-01/r3c4":"billy-01/r3c4","billy-01/r3c5":"billy-01/r3c5","billy-01/r4c1":"billy-01/r4c1","billy-01/r4c2":"billy-01/r4c2","billy-01/r4c3":"billy-01/r4c3","billy-01/r4c4":"billy-01/r4c4","billy-01/r4c5":"billy-01/r4c5","direkt auf den ShelfBuddy.":"directly onto the ShelfBuddy.","firmware.bin":"firmware.bin","include/secrets.h":"include/secrets.h","leer lassen = unverändert":"leave blank = unchanged","mDNS":"mDNS","nicht konfiguriert":"not configured","nicht verbunden":"not connected","oder":"or","sensor.shelfbuddy_temperature / sensor.shelfbuddy_humidity":"sensor.shelfbuddy_temperature / sensor.shelfbuddy_humidity","tileHtml(slot, gridPlacement(grid, i))).join('') : '":"tileHtml(slot, gridPlacement(grid, i))).join(''): '","v1.0.3 · 192.168.88.184":"v1.0.3 · 192.168.88.184","verbunden":"connected","z. B. 192.168.1.20 oder homeassistant.local":"e.g. E.g. 192.168.1.20 or homeassistant.local","· -65 dBm":"· -65 dBm","· Passwort":"· Password","· gesetzt":"· set","· http://192.168.88.187:8000":"· http://192.168.88.187:8000","Änderungen werden gespeichert und das Gerät startet neu.":"Changes are saved and the device restarts.","Übersicht":"Overview","Übersicht · ShelfBuddy":"Overview · ShelfBuddy","konfigurieren":"setup","beginnen.":"prefix."};
+  var PATTERNS = [];
+  var COMMON = [
+    ['(\\d+) Std (\\d+) Min', '$1 h $2 min'],
+    ['(\\d+) Std', '$1 h'],
+    ['(\\d+) Min (\\d+) Sek', '$1 min $2 sec'],
+    ['(\\d+) Min', '$1 min'],
+    ['(\\d+) Sek', '$1 sec'],
+    ['(\\d+) Stunde(n)?', '$1 hour(s)'],
+    ['(\\d+) Minute(n)?', '$1 minute(s)'],
+    ['(\\d+) Sekunde(n)?', '$1 second(s)']
+  ];
+  PATTERNS = PATTERNS.concat(COMMON);
+  var LS = 'bt_lang';
+  var lang = 'de';
+  var origText = new WeakMap();
+  var appliedText = new WeakMap();
+  var origAttr = new WeakMap();
+  var appliedAttr = new WeakMap();
+  var scheduled = false;
+
+  function lookup(s) {
+    var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s);
+    if (!m || !m[2]) return null;
+    var core = m[2];
+    var t = DICT[core];
+    if (!t) {
+      var norm = core.replace(/\s+/g, ' ').trim();
+      if (norm !== core) { t = DICT[norm]; if (t) core = norm; }
+    }
+    if (!t) {
+      for (var i = 0; i < PATTERNS.length; i++) {
+        var r = new RegExp(PATTERNS[i][0], 'g');
+        if (r.test(core)) {
+          r.lastIndex = 0;
+          var cand = core.replace(r, PATTERNS[i][1]);
+          if (cand !== core) { t = cand; break; }
+        }
+      }
+    }
+    return t ? m[1] + t + m[3] : null;
+  }
+
+  function translateString(s) {
+    if (lang !== 'en') return s;
+    var whole = lookup(s);
+    if (whole !== null) return whole;
+    if (s.indexOf('\n') >= 0) {
+      return s.split('\n').map(function (part) {
+        var t = lookup(part);
+        return t !== null ? t : part;
+      }).join('\n');
+    }
+    return s;
+  }
+
+  function processText(node) {
+    if (!node || node.nodeType !== 3) return;
+    var cur = node.nodeValue;
+    if (!origText.has(node)) {
+      origText.set(node, cur);
+    } else {
+      var orig0 = origText.get(node);
+      var app0 = appliedText.get(node);
+      if (cur !== orig0 && cur !== app0) origText.set(node, cur);
+    }
+    var orig = origText.get(node);
+    var next = translateString(orig);
+    if (cur !== next) node.nodeValue = next;
+    appliedText.set(node, next);
+  }
+
+  function processElement(node) {
+    if (!node) return;
+    if (node.nodeType === 3) { processText(node); return; }
+    if (node.nodeType !== 1) return;
+    if (node.tagName === 'SCRIPT' || node.tagName === 'STYLE' || node.tagName === 'NOSCRIPT') return;
+    if (node.hasAttribute && node.hasAttribute('data-bt-i18n')) return;
+    var attrs = ['placeholder', 'title', 'aria-label', 'alt'];
+    var om = origAttr.get(node);
+    if (!om) { om = {}; origAttr.set(node, om); }
+    var am = appliedAttr.get(node);
+    if (!am) { am = {}; appliedAttr.set(node, am); }
+    for (var a = 0; a < attrs.length; a++) {
+      var attr = attrs[a];
+      var cur = node.getAttribute ? node.getAttribute(attr) : null;
+      if (cur == null) continue;
+      if (!(attr in om)) {
+        om[attr] = cur;
+      } else if (cur !== om[attr] && cur !== am[attr]) {
+        om[attr] = cur;
+      }
+      var next = translateString(om[attr]);
+      if (cur !== next) node.setAttribute(attr, next);
+      am[attr] = next;
+    }
+    var w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, null);
+    var tn;
+    while ((tn = w.nextNode())) processText(tn);
+    var kids = node.children || [];
+    for (var i = 0; i < kids.length; i++) processElement(kids[i]);
+  }
+
+  function updateButton() {
+    var root = document.getElementById('bt-lang-switch');
+    if (!root) return;
+    var btns = root.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      var on = b.getAttribute('data-lang') === lang;
+      b.style.background = on ? '#00C64D' : 'transparent';
+      b.style.color = on ? '#0b1512' : '#c8d3cf';
+    }
+  }
+
+  function applyAll() {
+    scheduled = false;
+    if (document.body) processElement(document.body);
+    updateButton();
+  }
+  function schedule() {
+    if (!scheduled) {
+      scheduled = true;
+      setTimeout(applyAll, 0);
+    }
+  }
+
+  function setLang(next) {
+    lang = next === 'en' ? 'en' : 'de';
+    try { localStorage.setItem(LS, lang); } catch (e) {}
+    applyAll();
+    try {
+      fetch('/api/language', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ language: lang })
+      }).catch(function () {});
+    } catch (e) {}
+    document.documentElement.lang = lang;
+  }
+
+  function installSwitch() {
+    if (document.getElementById('bt-lang-switch')) return;
+    var style = document.createElement('style');
+    style.textContent = '#bt-lang-switch{position:fixed;right:14px;bottom:14px;z-index:2147483000;display:flex;gap:2px;padding:3px;border-radius:999px;background:rgba(18,22,21,.92);border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 24px rgba(0,0,0,.35);font-family:system-ui,-apple-system,Segoe UI,sans-serif}' +
+      '#bt-lang-switch button{border:0;cursor:pointer;border-radius:999px;padding:5px 9px;font-size:11px;font-weight:700;line-height:1;background:transparent;color:#c8d3cf}' +
+      '@media(max-width:700px){#bt-lang-switch{bottom:72px}}';
+    document.head.appendChild(style);
+    var root = document.createElement('div');
+    root.id = 'bt-lang-switch';
+    root.setAttribute('data-bt-i18n', '1');
+    ['de', 'en'].forEach(function (l) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('data-lang', l);
+      b.textContent = l.toUpperCase();
+      b.addEventListener('click', function () { setLang(l); });
+      root.appendChild(b);
+    });
+    document.body.appendChild(root);
+    updateButton();
+  }
+
+  function start() {
+    try { var saved = localStorage.getItem(LS); if (saved === 'en' || saved === 'de') lang = saved; } catch (e) {}
+    installSwitch();
+    document.documentElement.lang = lang;
+    var obs = new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var m = muts[i];
+        if (m.type === 'characterData') {
+          processText(m.target);
+        } else if (m.type === 'attributes') {
+          processElement(m.target);
+        } else {
+          for (var j = 0; j < m.addedNodes.length; j++) processElement(m.addedNodes[j]);
+        }
+      }
+      schedule();
+    });
+    obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title', 'aria-label', 'alt'] });
+    applyAll();
+    setTimeout(applyAll, 150);
+    setTimeout(applyAll, 600);
+    try {
+      fetch('/api/config').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        var dl = j && (
+          (j.display && j.display.language) ||
+          (j.language) ||
+          (j.config && j.config.language)
+        );
+        if (dl === 'en' || dl === 'de') {
+          lang = dl;
+          try { localStorage.setItem(LS, lang); } catch (e) {}
+          document.documentElement.lang = lang;
+          applyAll();
+        }
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();
+</script>
 </body>
 </html>
 )rawliteral";

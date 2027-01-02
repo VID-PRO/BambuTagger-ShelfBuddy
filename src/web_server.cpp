@@ -187,7 +187,48 @@ void handleSettingsGet() {
   doc["temp_warning_c"] = cfg.temp_warning_c;
   doc["humidity_attention_pct"] = cfg.humidity_attention_pct;
   doc["humidity_warning_pct"] = cfg.humidity_warning_pct;
+  doc["language"] = cfg.language;
   sendJsonDoc(200, doc);
+}
+
+void handleConfigGet() {
+  const ShelfSettings cfg = settingsGet();
+  StaticJsonDocument<256> doc;
+  doc["ok"] = true;
+  doc["language"] = cfg.language;
+  sendJsonDoc(200, doc);
+}
+
+void handleLanguagePost() {
+  if (!s_server.hasArg("plain")) {
+    sendError(400, "JSON body missing");
+    return;
+  }
+  StaticJsonDocument<256> in;
+  const DeserializationError err = deserializeJson(in, s_server.arg("plain"));
+  if (err || !in.is<JsonObject>()) {
+    sendError(400, "Invalid JSON");
+    return;
+  }
+  if (!in["language"].is<const char *>()) {
+    sendError(400, "language must be \"de\" or \"en\"");
+    return;
+  }
+  const std::string requested = in["language"].as<const char *>();
+  if (requested != "de" && requested != "en") {
+    sendError(400, "language must be \"de\" or \"en\"");
+    return;
+  }
+  ShelfSettings next = settingsGet();
+  next.language = requested;
+  if (!settingsSave(next)) {
+    sendError(500, "Could not save language");
+    return;
+  }
+  StaticJsonDocument<64> out;
+  out["ok"] = true;
+  out["language"] = next.language;
+  sendJsonDoc(200, out);
 }
 
 void handleSettingsPost() {
@@ -311,6 +352,14 @@ void handleSettingsPost() {
       }
     }
     next.mqtt_discovery_prefix = prefix;
+  }
+  if (in["language"].is<const char *>()) {
+    const std::string lang = in["language"].as<const char *>();
+    if (lang != "de" && lang != "en") {
+      sendError(400, "language must be \"de\" or \"en\"");
+      return;
+    }
+    next.language = lang;
   }
 
   if (next.wifi_ssid.empty()) {
@@ -463,6 +512,8 @@ void webBegin() {
   s_server.on("/apple-touch-icon.png", HTTP_GET, handleAppleTouchIcon);
   s_server.on("/api/status", HTTP_GET, handleStatus);
   s_server.on("/api/shelves", HTTP_GET, handleShelves);
+  s_server.on("/api/config", HTTP_GET, handleConfigGet);
+  s_server.on("/api/language", HTTP_POST, handleLanguagePost);
   s_server.on("/api/settings", HTTP_GET, handleSettingsGet);
   s_server.on("/api/settings", HTTP_POST, handleSettingsPost);
   s_server.on("/api/wifi/scan", HTTP_POST, handleWifiScan);

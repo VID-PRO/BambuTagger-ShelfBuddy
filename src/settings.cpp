@@ -21,6 +21,10 @@ std::string prefToString(Preferences &prefs, const char *key, const char *fallba
   return std::string(value.c_str());
 }
 
+std::string cleanLanguage(const std::string &lang) {
+  return lang == "en" ? "en" : "de";
+}
+
 std::string cleanDiscoveryPrefix(std::string prefix) {
   size_t a = 0, b = prefix.size();
   while (a < b && (prefix[a] == '/' || prefix[a] == ' ' || prefix[a] == '\t')) a++;
@@ -100,6 +104,7 @@ void settingsBegin() {
     loaded.humidity_attention_pct = hum_attention;
     loaded.humidity_warning_pct = hum_warning;
   }
+  loaded.language = cleanLanguage(prefToString(prefs, "lang", "de"));
   prefs.end();
 
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
@@ -176,6 +181,8 @@ bool settingsSave(const ShelfSettings &settings) {
   prefs.putFloat("t_warn", temp_warning);
   prefs.putFloat("h_att", hum_attention);
   prefs.putFloat("h_warn", hum_warning);
+  const std::string language = cleanLanguage(settings.language);
+  prefs.putString("lang", language.c_str());
   prefs.end();
 
   if (s_mutex != nullptr) xSemaphoreTake(s_mutex, portMAX_DELAY);
@@ -190,6 +197,7 @@ bool settingsSave(const ShelfSettings &settings) {
   s_settings.temp_warning_c = temp_warning;
   s_settings.humidity_attention_pct = hum_attention;
   s_settings.humidity_warning_pct = hum_warning;
+  s_settings.language = language;
   if (s_mutex != nullptr) xSemaphoreGive(s_mutex);
   Serial.printf("[settings] saved: WiFi SSID=%s, Bambuddy=%s, shelf=%s, timeout=%us, volume=%u, screensaver=%u/%umin, MQTT=%s:%u\n",
                 settings.wifi_ssid.c_str(), settings.bambuddy_url.c_str(),

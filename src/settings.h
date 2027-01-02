@@ -24,6 +24,7 @@ struct ShelfSettings {
   float temp_warning_c = SHELF_CLIMATE_TEMP_WARNING_DEFAULT_C;
   float humidity_attention_pct = SHELF_CLIMATE_HUM_ATTENTION_DEFAULT_PCT;
   float humidity_warning_pct = SHELF_CLIMATE_HUM_WARNING_DEFAULT_PCT;
+  std::string language = "de";  // "de" or "en" (web UI + display)
 };
 
 // Validate attention/warning thresholds (attention must be lower than warning).
