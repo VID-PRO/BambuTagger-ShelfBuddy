@@ -189,6 +189,11 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
 .ota-progress i{display:block;height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .2s ease}
 
 /* Shelves grid */
+.shelf-climate{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.climate-chip{display:inline-flex;align-items:baseline;gap:8px;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.025)}
+.climate-chip .k{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-2);font-weight:700}
+.climate-chip .v{font-size:16px;font-weight:600;color:var(--text)}
+.climate-chip.hum .v{color:var(--accent)}
 .tabs{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}
 .tab{border:1px solid var(--line);background:var(--panel-2);color:var(--muted);padding:7px 14px;border-radius:999px;cursor:pointer;font-size:12.5px;font-weight:500}
 .tab.active{border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft)}
@@ -396,6 +401,10 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
               </div>
               <div class="card-action"><a class="btn btn-outline btn-sm" href="#/shelves">Alle Regale</a></div>
             </div>
+            <div class="shelf-climate" aria-label="Klimawerte">
+              <span class="climate-chip"><span class="k">Klima · Temperatur</span><span class="v" id="overviewTemp">–</span></span>
+              <span class="climate-chip hum"><span class="k">Luftfeuchte</span><span class="v" id="overviewHum">–</span></span>
+            </div>
             <div class="tiles" id="overviewTiles"><div class="muted small">Lade Regale…</div></div>
           </div>
         </section>
@@ -411,6 +420,10 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
             <div class="card-action"><span class="badge badge-accent"><span class="badge-dot"></span><span id="shelfCountBadge">–</span></span></div>
           </div>
           <div class="card">
+            <div class="shelf-climate" aria-label="Klimawerte">
+              <span class="climate-chip"><span class="k">Klima · Temperatur</span><span class="v" id="shelvesTemp">–</span></span>
+              <span class="climate-chip hum"><span class="k">Luftfeuchte</span><span class="v" id="shelvesHum">–</span></span>
+            </div>
             <div class="tabs" id="shelfTabs"></div>
             <div class="tiles" id="tiles"><div class="muted small">Lade Regale…</div></div>
             <div class="msg small muted" id="shelfMsg" style="margin-top:12px"></div>
@@ -1031,6 +1044,10 @@ async function refreshStatus() {
     $('factHum').textContent = humText;
     $('railTemp').textContent = tempText;
     $('railHum').textContent = humText;
+    $('overviewTemp').textContent = tempText;
+    $('overviewHum').textContent = humText;
+    $('shelvesTemp').textContent = tempText;
+    $('shelvesHum').textContent = humText;
     $('dispClimate').style.display = climateOk ? '' : 'none';
     if (climateOk) {
       $('dispTemp').textContent = `${Number(s.temperature_c).toFixed(1)}°C`;
@@ -1038,8 +1055,8 @@ async function refreshStatus() {
     }
     const tempLevel = climateOk ? climateLevel(s.temperature_c, s.temp_attention_c, s.temp_warning_c) : 0;
     const humLevel = climateOk ? climateLevel(s.humidity_pct, s.humidity_attention_pct, s.humidity_warning_pct) : 0;
-    ['factTemp', 'railTemp', 'sysTemp', 'dispTemp'].forEach(id => applyClimateClass($(id), tempLevel));
-    ['factHum', 'railHum', 'sysHum', 'dispHum'].forEach(id => applyClimateClass($(id), humLevel));
+    ['factTemp', 'railTemp', 'sysTemp', 'dispTemp', 'overviewTemp', 'shelvesTemp'].forEach(id => applyClimateClass($(id), tempLevel));
+    ['factHum', 'railHum', 'sysHum', 'dispHum', 'overviewHum', 'shelvesHum'].forEach(id => applyClimateClass($(id), humLevel));
     const scanRow = $('railScanRow');
     if (scanRow) {
       if (s.scan_active && s.scan_found) {
