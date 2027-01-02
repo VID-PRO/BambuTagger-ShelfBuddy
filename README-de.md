@@ -126,8 +126,8 @@ Ein Temperatur-/Feuchtigkeitssensor ist optional. ShelfBuddy nutzt den **DEBUG-H
 | Sensor-Pin | DEBUG-Header | WT32-SC01 Plus |
 | --- | --- | --- |
 | VCC (3,3 V) | Pin 2 (`+3.3V`) | 3,3 V |
-| SDA | Pin 3 (`ESP_TXD`) | GPIO43 |
-| SCL | Pin 4 (`ESP_RXD`) | GPIO44 |
+| SDA | Pin 4 (`ESP_RXD`) | GPIO44 |
+| SCL | Pin 3 (`ESP_TXD`) | GPIO43 |
 | GND | Pin 7 (`GND`) | GND |
 
 Verwenden Sie ein **3,3-V**-Sensormodul mit I2C-Pull-ups (die meisten Breakout-Boards haben sie; bei einem nackten Sensor 4,7 kΩ gegen 3,3 V ergänzen). Kein 5 V verwenden. Unterstützte Sensoren werden beim Start automatisch erkannt und alle 5 s abgefragt:

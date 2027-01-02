@@ -82,10 +82,10 @@
 #define SHELF_SCREEN_TIMEOUT_MAX_MIN 1440
 
 // I2C temperature/humidity sensor on the DEBUG header (UART0 pins are free
-// because Serial uses USB-CDC). Pin 3 (GPIO43, ESP_TXD) = SDA, pin 4
-// (GPIO44, ESP_RXD) = SCL, pin 2 = +3.3 V, pin 7 = GND.
-#define PIN_CLIMATE_SDA 43
-#define PIN_CLIMATE_SCL 44
+// because Serial uses USB-CDC). Pin 3 (GPIO43, ESP_TXD) = SCL, pin 4
+// (GPIO44, ESP_RXD) = SDA, pin 2 = +3.3 V, pin 7 = GND.
+#define PIN_CLIMATE_SDA 44
+#define PIN_CLIMATE_SCL 43
 #define CLIMATE_I2C_HZ 100000
 #define CLIMATE_POLL_MS 5000
 #define CLIMATE_DETECT_RETRY_MS 5000
