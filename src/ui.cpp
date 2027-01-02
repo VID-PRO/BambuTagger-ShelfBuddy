@@ -52,6 +52,7 @@ lv_obj_t *s_icon_wifi = nullptr;
 lv_obj_t *s_icon_buddy = nullptr;
 std::string s_shelf_setting;
 int s_index = -1;
+bool s_climate_on_own_shelf = false;
 uint32_t s_seen_generation = 0xFFFFFFFFu;
 uint32_t s_seen_scan_rev = 0xFFFFFFFFu;
 uint32_t s_seen_wifi_gen = 0xFFFFFFFFu;
@@ -437,7 +438,7 @@ void updateClimateDisplay() {
   static char last_hum[16] = "";
   const ClimateState c = climateSnapshot();
   const ShelfSettings cfg = settingsGet();
-  const bool show = c.sensor_found && c.sensor_ok;
+  const bool show = c.sensor_found && c.sensor_ok && s_climate_on_own_shelf;
   char temp_buf[24];
   char hum_buf[16];
   temp_buf[0] = '\0';
@@ -599,6 +600,7 @@ void drawSwatch(lv_obj_t *parent, int ox, int oy, int size, uint32_t rgb, int fi
 
 void renderShelf() {
   ShelfState snap = shelfApiSnapshot();
+  s_climate_on_own_shelf = false;
   lv_obj_clean(s_grid);
 
   if (!snap.loaded) {
@@ -635,6 +637,9 @@ void renderShelf() {
     s_index = findShelfWithFreeSlot(snap.shelves, start);
   }
   const ShelfPage &sh = snap.shelves[s_index];
+  const int own_shelf_index = findConfiguredShelfIndex(snap.shelves, s_shelf_setting);
+  s_climate_on_own_shelf = (own_shelf_index >= 0 && own_shelf_index == s_index);
+  updateClimateDisplay();
 
   lv_label_set_text(s_shelf_name, sh.name.c_str());
   char page_buf[16];

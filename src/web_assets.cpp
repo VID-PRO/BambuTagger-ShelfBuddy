@@ -401,7 +401,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
               </div>
               <div class="card-action"><a class="btn btn-outline btn-sm" href="#/shelves">Alle Regale</a></div>
             </div>
-            <div class="shelf-climate" aria-label="Klimawerte">
+            <div class="shelf-climate" id="overviewClimate" aria-label="Klimawerte">
               <span class="climate-chip"><span class="k">Klima · Temperatur</span><span class="v" id="overviewTemp">–</span></span>
               <span class="climate-chip hum"><span class="k">Luftfeuchte</span><span class="v" id="overviewHum">–</span></span>
             </div>
@@ -420,7 +420,7 @@ code{font-family:var(--mono);font-size:.92em;background:rgba(255,255,255,.07);pa
             <div class="card-action"><span class="badge badge-accent"><span class="badge-dot"></span><span id="shelfCountBadge">–</span></span></div>
           </div>
           <div class="card">
-            <div class="shelf-climate" aria-label="Klimawerte">
+            <div class="shelf-climate" id="shelvesClimate" aria-label="Klimawerte">
               <span class="climate-chip"><span class="k">Klima · Temperatur</span><span class="v" id="shelvesTemp">–</span></span>
               <span class="climate-chip hum"><span class="k">Luftfeuchte</span><span class="v" id="shelvesHum">–</span></span>
             </div>
@@ -922,6 +922,7 @@ function renderShelfViews() {
   const tabs = $('shelfTabs');
   tabs.innerHTML = '';
   if (!shelves.length) {
+    $('shelvesClimate').style.display = 'none';
     $('tiles').innerHTML = '<div class="muted small">Keine Regale/Lagerorte in Bambuddy gefunden.</div>';
     $('overviewTiles').innerHTML = '<div class="muted small">Keine Regale/Lagerorte in Bambuddy gefunden.</div>';
     $('dispGrid').innerHTML = '';
@@ -943,6 +944,12 @@ function renderShelfViews() {
     tabs.appendChild(b);
   });
   const sh = shelves[shelfIndex];
+  const wantedOwnShelf = configuredShelf.trim().toLowerCase();
+  let ownShelfIdx = shelves.findIndex(item => wantedOwnShelf &&
+    ((item.name || '').trim().toLowerCase() === wantedOwnShelf ||
+     (item.path || '').trim().toLowerCase() === wantedOwnShelf));
+  if (ownShelfIdx < 0) ownShelfIdx = 0;
+  $('shelvesClimate').style.display = shelfIndex === ownShelfIdx ? '' : 'none';
   const slots = sh.slots || [];
   const filled = slots.filter(s => (s.swatches || []).length > 0).length;
   const grid = computeGrid(slots, sh.id);
