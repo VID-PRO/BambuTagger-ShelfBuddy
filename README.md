@@ -21,6 +21,12 @@
 
 **English** | [Deutsch](README-de.md)
 
+<p align="center">
+  <a href="docs/screenshots/mockup.png"><img src="docs/screenshots/mockup.png" alt="BambuTagger-ShelfBuddy mockup: 3D-printed portrait display enclosure showing the shelf view" width="760"></a><br>
+  <sub><b>Mockup</b> — 3D-printed ShelfBuddy enclosure with portrait shelf display.</sub>
+</p>
+
+
 > [!NOTE]
 > Independent community project — not affiliated with or endorsed by Bambu Lab or Bambuddy. Run it only in a trusted LAN.
 

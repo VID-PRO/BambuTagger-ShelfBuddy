@@ -21,6 +21,12 @@
 
 [English](README.md) | **Deutsch**
 
+<p align="center">
+  <a href="docs/screenshots/mockup.png"><img src="docs/screenshots/mockup.png" alt="BambuTagger-ShelfBuddy Mockup: 3D-gedrucktes Hochformat-Gehäuse mit Regalansicht" width="760"></a><br>
+  <sub><b>Mockup</b> — 3D-gedrucktes ShelfBuddy-Gehäuse mit Regal-Display.</sub>
+</p>
+
+
 > [!NOTE]
 > Unabhängiges Community-Projekt — nicht mit Bambu Lab oder Bambuddy verbunden und werden von diesen nicht unterstützt. Nur in einem vertrauenswürdigen LAN betreiben.
 
